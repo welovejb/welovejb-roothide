@@ -128,7 +128,6 @@ workflows:
             fi
             git clone --no-checkout "$url" "$dir"
             git -C "$dir" checkout --detach "$ref"
-            git -C "$dir" submodule update --init --recursive
           }
 
           checkout_dep https://github.com/opa334/ChOma.git 7dccded6bc17081c08f5f5cdbd7a4b051543a825 BaseBin/ChOma
