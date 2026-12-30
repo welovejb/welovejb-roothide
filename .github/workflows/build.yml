@@ -1,0 +1,204 @@
+name: "Build WeLoveJB ipa/tipa selfhosted macos"
+
+on:
+  push:
+    branches:
+      - '*'
+    paths-ignore:
+      - ".gitignore"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, X64]
+    timeout-minutes: 180
+    env:
+      # Selects Xcode without sudo
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+    steps:
+      - name: Check runner
+        run: |
+          set -euo pipefail
+          uname -m
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "::error::Xcode not found. Move Xcode.app to /Applications"
+            exit 1
+          fi
+          xcodebuild -version
+          if [ ! -x /usr/local/bin/brew ]; then
+            echo "::error::Homebrew not found. Install it once from https://brew.sh"
+            exit 1
+          fi
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          clean: true
+
+      # The build dependencies are declared in .gitmodules but are not stored
+      # as gitlinks in this repository. Check out the same pinned revisions that
+      # the upstream Dopamine-roothide 3.x branch uses.
+      - name: Check out pinned build dependencies
+        run: |
+          set -euo pipefail
+          checkout_dep() {
+            url="$1"
+            ref="$2"
+            dir="$3"
+            rm -rf "$dir"
+            git clone --no-checkout "$url" "$dir"
+            git -C "$dir" checkout "$ref"
+            git -C "$dir" submodule update --init --recursive
+          }
+          checkout_dep https://github.com/opa334/ChOma.git 7dccded6bc17081c08f5f5cdbd7a4b051543a825 BaseBin/ChOma
+          checkout_dep https://github.com/opa334/XPF.git 9e12b8faa7444f6fe7f699aec6b6c96d151455d3 BaseBin/XPF
+          checkout_dep https://github.com/opa334/opainject.git 0068566501f3ddd04830f1ef0f1b74a8d1512281 BaseBin/opainject
+          checkout_dep https://github.com/opa334/litehook.git 4f062946a964575694878130acecb7c990baba38 BaseBin/_external/modules/litehook
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          # ldid-procursus conflicts with the plain ldid formula
+          if brew list --formula ldid >/dev/null 2>&1; then
+            brew unlink ldid
+          fi
+          for pkg in ldid-procursus make findutils gnu-sed coreutils libarchive openssl@3 pkg-config xz dpkg; do
+            brew list --formula "$pkg" >/dev/null 2>&1 || brew install "$pkg"
+          done
+          brew link --overwrite ldid-procursus
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Install THEOS
+        run: |
+          set -euo pipefail
+          export THEOS="$PWD/theos"
+          rm -rf "$THEOS"
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS"
+          mkdir -p "$THEOS/sdks"
+          SDK="$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
+          curl -fL --retry 3 https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz -o "$SDK"
+          tar -xf "$SDK" -C "$THEOS/sdks"
+          rm "$SDK"
+
+      - name: Build and install trustcache
+        run: |
+          set -euo pipefail
+          rm -rf trustcache
+          git clone https://github.com/CRKatri/trustcache
+          cd trustcache
+          export CFLAGS="-I$(brew --prefix openssl@3)/include"
+          export LDFLAGS="-L$(brew --prefix openssl@3)/lib"
+          gmake -j"$(sysctl -n hw.logicalcpu)" OPENSSL=1
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp trustcache "$RUNNER_TEMP/bin/"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Record build environment
+        run: |
+          set -x
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+          clang --version
+          which gmake ldid trustcache
+
+      - name: Build
+        run: |
+          set -x -o pipefail
+          export BASEDIR="$PWD"
+          export THEOS="$BASEDIR/theos"
+          gmake -j"$(sysctl -n hw.logicalcpu)" NIGHTLY=1 2>&1 | tee build.log
+          APP_VERSION="$(cat ./BaseBin/_external/basebin/.version)-$(cat ./BaseBin/_external/basebin/.version-roothide)"
+          VERSION="(${APP_VERSION}-$(git rev-parse --short HEAD))-$(TZ=UTC git show -s --date=format-local:'%Y.%m.%d-%Z-%H.%M.%S' --format='%cd' HEAD)"
+          mv "./Application/Dopamine-roothide-${APP_VERSION}.ipa" "./Application/WeLoveJB-${VERSION}.ipa"
+          mv "./Application/Dopamine-roothide-${APP_VERSION}.tipa" "./Application/WeLoveJB-${VERSION}.tipa"
+          echo "version=${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          last=$(grep -n -E " error:|Undefined symbols for architecture|^ld:|Bad CPU type" build.log | tail -1 | cut -d: -f1)
+          [ -n "$last" ] || exit 0
+          start=$((last - 45))
+          [ "$start" -lt 1 ] && start=1
+          {
+            echo "## Last build error (build.log lines ${start}-$((last + 10)))"
+            echo '```'
+            sed -n "${start},$((last + 10))p" build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -n -E " error:|Undefined symbols for architecture|^ld:|Bad CPU type" build.log | tail -5 | while IFS= read -r line; do
+            echo "::error title=build error::$line"
+          done
+
+      - name: Verify architectures
+        run: |
+          set -euo pipefail
+          APP_BIN="Application/build/Build/Products/Debug-iphoneos/Dopamine.app/Dopamine"
+          if [ ! -f "$APP_BIN" ]; then
+            echo "::error::Built app binary not found: ${APP_BIN}"
+            exit 1
+          fi
+          APP_ARCHS="$(lipo -archs "$APP_BIN")"
+          echo "Dopamine app binary architectures: ${APP_ARCHS}"
+          if ! echo " ${APP_ARCHS} " | grep -q " arm64 "; then
+            echo "::error::Dopamine app binary is missing required architecture: arm64 (found: ${APP_ARCHS})"
+            exit 1
+          fi
+          NESTED_DYLIBS="$(find Application/build/Build/Products/Debug-iphoneos/Dopamine.app/Frameworks -path '*/*.framework/Frameworks/*.dylib' -print)"
+          if [ -n "$NESTED_DYLIBS" ]; then
+            echo "::error::Unexpected nested dylib(s) inside framework bundle: ${NESTED_DYLIBS}"
+            exit 1
+          fi
+          for lib in libjailbreak.dylib libroothider.dylib libchoma.dylib libxpf.dylib; do
+            LIB_PATH="BaseBin/.build/${lib}"
+            if [ ! -f "$LIB_PATH" ]; then
+              echo "::error::Built basebin library not found: ${LIB_PATH}"
+              exit 1
+            fi
+            LIB_ARCHS="$(lipo -archs "$LIB_PATH")"
+            echo "${lib} architectures: ${LIB_ARCHS}"
+            for arch in arm64 arm64e; do
+              if ! echo " ${LIB_ARCHS} " | grep -q " ${arch} "; then
+                echo "::error::${lib} is missing required architecture: ${arch} (found: ${LIB_ARCHS})"
+                exit 1
+              fi
+            done
+          done
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Upload Artifact (IPA)
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: WeLoveJB-${{ env.version }}-IPA
+          path: ${{ github.workspace }}/Application/WeLoveJB-${{ env.version }}.ipa
+          if-no-files-found: error
+
+      - name: Upload Artifact (TIPA)
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: WeLoveJB-${{ env.version }}-TIPA
+          path: ${{ github.workspace }}/Application/WeLoveJB-${{ env.version }}.tipa
+          if-no-files-found: error
