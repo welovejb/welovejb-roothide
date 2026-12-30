@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: self-hosted
+    runs-on: macos-latest
     steps:
       - name: Xcode Setup
         uses: maxim-lobanov/setup-xcode@v1
