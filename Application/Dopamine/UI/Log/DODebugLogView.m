@@ -14,13 +14,17 @@
 {
     if (self = [super init])
     {
+        self.clipsToBounds = YES;
+        self.layer.masksToBounds = YES;
+
         self.textView = [[UITextView alloc] init];
         self.textView.translatesAutoresizingMaskIntoConstraints = NO;
         self.textView.backgroundColor = [UIColor clearColor];
         self.textView.textColor = [UIColor whiteColor];
         self.textView.editable = NO;
         self.textView.scrollEnabled = YES;
-        self.textView.textContainerInset = UIEdgeInsetsMake(0, 15, 15, 15);
+        self.textView.clipsToBounds = YES;
+        self.textView.textContainerInset = UIEdgeInsetsMake(0, 15, 28, 15);
         self.textView.font = [DODesignSystem scaledMonospacedFontForTextStyle:UIFontTextStyleFootnote weight:UIFontWeightRegular maximumPointSize:20];
         self.textView.adjustsFontForContentSizeCategory = YES;
 
@@ -33,7 +37,7 @@
             [self.textView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         ]];        
         
-        self.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.7];
+        self.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.42];
     }
     return self;
 }

@@ -47,17 +47,17 @@ static void DONotifyAnimationPreferencesChanged(void) {
 // Normal
 + (UIColor *)normalBackgroundColor { return [UIColor blackColor]; }
 + (UIColor *)normalAccentColor { return [UIColor whiteColor]; }
-+ (UIColor *)normalGlassColor { return [UIColor colorWithWhite:0.1 alpha:0.6]; }
++ (UIColor *)normalGlassColor { return [UIColor colorWithWhite:1.0 alpha:0.09]; }
 
 // Christmas
 + (UIColor *)christmasBackgroundColor { return [UIColor colorWithRed:0.0 green:0.28 blue:0.67 alpha:1.0]; } // Classic Dopamine Blue
 + (UIColor *)christmasAccentColor { return [UIColor whiteColor]; }
-+ (UIColor *)christmasGlassColor { return [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:0.15]; }
++ (UIColor *)christmasGlassColor { return [UIColor colorWithRed:0.75 green:0.88 blue:1.0 alpha:0.14]; }
 
 // Tet
 + (UIColor *)tetBackgroundColor { return [UIColor colorWithRed:0.83 green:0.0 blue:0.0 alpha:1.0]; } // Traditional Red
 + (UIColor *)tetAccentColor { return [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0]; } // Gold
-+ (UIColor *)tetGlassColor { return [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:0.1]; }
++ (UIColor *)tetGlassColor { return [UIColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:0.13]; }
 
 #pragma mark - Theme resolution
 
@@ -99,22 +99,22 @@ static void DONotifyAnimationPreferencesChanged(void) {
 
 + (UIColor *)glassBorderColorForThemeKey:(NSString *)themeKey {
     if ([themeKey isEqualToString:@"christmas"]) {
-        return [UIColor colorWithWhite:1.0 alpha:0.2];
+        return [UIColor colorWithWhite:1.0 alpha:0.30];
     }
     if ([themeKey isEqualToString:@"tet"]) {
-        return [[self tetAccentColor] colorWithAlphaComponent:0.25];
+        return [[self tetAccentColor] colorWithAlphaComponent:0.35];
     }
-    return [UIColor colorWithWhite:1.0 alpha:0.1];
+    return [UIColor colorWithWhite:1.0 alpha:0.24];
 }
 
 + (UIColor *)glassGlowColorForThemeKey:(NSString *)themeKey {
     if ([themeKey isEqualToString:@"christmas"]) {
-        return [UIColor colorWithWhite:1.0 alpha:0.15];
+        return [UIColor colorWithWhite:1.0 alpha:0.18];
     }
     if ([themeKey isEqualToString:@"tet"]) {
-        return [[self tetAccentColor] colorWithAlphaComponent:0.1];
+        return [[self tetAccentColor] colorWithAlphaComponent:0.16];
     }
-    return [UIColor colorWithWhite:1.0 alpha:0.05];
+    return [UIColor colorWithWhite:1.0 alpha:0.12];
 }
 
 + (UIColor *)glassShadowColorForThemeKey:(NSString *)themeKey {

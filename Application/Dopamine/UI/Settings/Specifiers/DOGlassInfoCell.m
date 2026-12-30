@@ -21,7 +21,7 @@
 
 - (id)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier specifier:(PSSpecifier *)specifier
 {
-    self = [super init];
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier specifier:specifier];
     if (self) {
         [self setupContent];
         [self applySpecifier:specifier];
@@ -31,12 +31,7 @@
 
 - (id)initWithSpecifier:(PSSpecifier *)specifier
 {
-    self = [super init];
-    if (self) {
-        [self setupContent];
-        [self applySpecifier:specifier];
-    }
-    return self;
+    return [self initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil specifier:specifier];
 }
 
 - (void)setupContent
@@ -92,9 +87,13 @@
 
 - (void)applySpecifier:(PSSpecifier *)specifier
 {
-    if (!specifier) {
+    if (!specifier || !self.cardView) {
         return;
     }
+    self.textLabel.text = nil;
+    self.textLabel.hidden = YES;
+    self.detailTextLabel.text = nil;
+    self.detailTextLabel.hidden = YES;
     self.titleLabel.text = [specifier propertyForKey:@"infoTitle"];
     self.valueLabel.text = [specifier propertyForKey:@"infoValue"];
     NSString *title = self.titleLabel.text ?: @"";

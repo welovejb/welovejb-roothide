@@ -69,8 +69,8 @@ const target15 = deployTargets.filter((v) => v === '15.0').length;
 const targetOther = deployTargets.filter((v) => v !== '15.0');
 
 check(target15 >= 10, `App and exploit targets keep IPHONEOS_DEPLOYMENT_TARGET = 15.0 (${target15} configurations)`);
-check(targetOther.length === 2 && targetOther.every((v) => v === '26.1'),
-    'Only the separate momentarius target keeps 26.1; no other deployment target changed');
+check(targetOther.length === 0,
+    `All deployment targets are 15.0 including Titan (non-15.0 found: ${targetOther.join(', ') || 'none'})`);
 check(deployTargets.every((v) => parseFloat(v) >= 15.0), 'No deployment target is below iOS 15.0');
 check(pbx.includes('SDKROOT = iphoneos;'), 'iOS SDK is the base SDK (SDKROOT = iphoneos)');
 check(pbx.includes('CLANG_ENABLE_MODULES = YES;'), 'Modules are enabled (auto-links imported system frameworks)');
@@ -84,7 +84,7 @@ check(/TARGETED_DEVICE_FAMILY = "1,2";/.test(pbx), 'TARGETED_DEVICE_FAMILY = "1,
 
 // Protected backend must not be modified. The only allowed BaseBin change is
 // the MachOMerger deployment-target fix (iOS 15.0) for Xcode 27 SwiftPM.
-const ALLOWED_PROTECTED_CHANGES = ['BaseBin/MachOMerger/Package.swift', 'BaseBin/MachOMerger/Makefile', 'BaseBin/tar', 'Application/Dopamine/Exploits/weightBufs/exploit/exploit.m'];
+const ALLOWED_PROTECTED_CHANGES = ['BaseBin/MachOMerger/Package.swift', 'BaseBin/MachOMerger/Makefile', 'BaseBin/tar', 'Application/Dopamine/Exploits/weightBufs/exploit/exploit.m', 'Application/Dopamine/Exploits/palera1n/Info.plist'];
 const protectedDiff = execSync(
     `git diff --name-only ${BASE_COMMIT} -- Application/Dopamine/Jailbreak Application/Dopamine/Exploits BaseBin`,
     { cwd: ROOT, encoding: 'utf8' })

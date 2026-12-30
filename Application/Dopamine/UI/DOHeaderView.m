@@ -8,6 +8,7 @@
 #import "DOHeaderView.h"
 #import "DOThemeManager.h"
 #import "DODesignSystem.h"
+#import "DOLiquidGlassView.h"
 
 @interface DOHeaderView ()
 
@@ -28,10 +29,10 @@
         [self addSubview:stackView];
 
         [NSLayoutConstraint activateConstraints:@[
-            [stackView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            [stackView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [stackView.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [stackView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [stackView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:18],
+            [stackView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-18],
+            [stackView.topAnchor constraintEqualToAnchor:self.topAnchor constant:14],
+            [stackView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-14],
         ]];
 
         //1 - Add the logo to our stack
@@ -68,6 +69,14 @@
         DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
         if ([DODesignSystem isSeasonalThemeKey:theme.key]) {
             [DODesignSystem applyLiquidGlassEffectToView:self themeKey:theme.key style:DOLiquidGlassStyleButton];
+            DOLiquidGlassView *glassView = [[DOLiquidGlassView alloc] initWithFrame:self.bounds theme:theme.key style:DOLiquidGlassStyleButton];
+            glassView.userInteractionEnabled = NO;
+            glassView.isAccessibilityElement = NO;
+            glassView.accessibilityElementsHidden = YES;
+            glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            glassView.layer.borderWidth = 0.0;
+            glassView.layer.shadowOpacity = 0.0;
+            [self insertSubview:glassView atIndex:0];
         } else {
             self.layer.shadowColor = [UIColor blackColor].CGColor;
             self.layer.shadowOffset = CGSizeZero;

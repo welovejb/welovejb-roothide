@@ -200,7 +200,7 @@
 - (BOOL)isDebug
 {
     NSNumber *debug = [_preferenceManager preferenceValueForKey:@"verboseLogsEnabled"];
-    return debug == nil ? NO : [debug boolValue];
+    return debug == nil ? YES : [debug boolValue];
 }
 
 - (BOOL)enableTweaks

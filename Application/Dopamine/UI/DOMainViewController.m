@@ -42,6 +42,8 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 
 @property DOJailbreakButton *jailbreakBtn;
 @property NSArray<NSLayoutConstraint *> *jailbreakButtonConstraints;
+@property (nonatomic, weak) DOHeaderView *headerView;
+@property (nonatomic, weak) DOActionMenuView *actionView;
 @property DOActionMenuButton *updateButton;
 @property(nonatomic) BOOL hideStatusBar;
 @property(nonatomic) BOOL hideHomeIndicator;
@@ -50,6 +52,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 @property(nonatomic, strong) DOTetEffectView *tetEffectView;
 // UI adapter state: the backend jailbreak run is one-shot per process.
 @property(nonatomic) BOOL jailbreakStarted;
+@property(nonatomic) BOOL startedDirectRemove;
 
 @end
 
@@ -74,6 +77,8 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 - (void)setupBackgroundGlass {
     NSString *currentTheme = [[DOThemeManager sharedInstance] enabledTheme].key;
     _backgroundGlassView = [[DOLiquidGlassView alloc] initWithFrame:self.view.bounds theme:currentTheme style:DOLiquidGlassStyleBackground];
+    // Keep the wallpaper softly visible behind the frosted glass cards.
+    _backgroundGlassView.alpha = 0.35;
     _backgroundGlassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view insertSubview:_backgroundGlassView atIndex:0];
 }
@@ -241,16 +246,18 @@ static UIImage *DOMakeBrandWordmarkImage(void)
     ]];
     
     [stackView addArrangedSubview:headerView];
+    self.headerView = headerView;
 
     [NSLayoutConstraint activateConstraints:@[
-        [headerView.leadingAnchor constraintEqualToAnchor:stackView.leadingAnchor constant:5],
+        [headerView.leadingAnchor constraintEqualToAnchor:stackView.leadingAnchor],
         [headerView.trailingAnchor constraintEqualToAnchor:stackView.trailingAnchor]
     ]];
 
     [DODesignSystem animateEntranceForView:headerView delay:0.0];
     
     //Action Menu
-    DOActionMenuView *actionView = [[DOActionMenuView alloc] initWithActions:@[
+    DOEnvironmentManager *envManager = [DOEnvironmentManager sharedManager];
+    NSMutableArray<UIAction *> *menuActions = [NSMutableArray arrayWithArray:@[
         [UIAction actionWithTitle:DOLocalizedString(@"Menu_Settings_Title") image:[UIImage systemImageNamed:@"gearshape" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]] identifier:@"settings" handler:^(__kindof UIAction * _Nonnull action) {
             // Ignore extra taps while another screen is already pushed.
             if (self.navigationController.topViewController != self) return;
@@ -271,9 +278,20 @@ static UIImage *DOMakeBrandWordmarkImage(void)
             if (self.navigationController.topViewController != self) return;
             [self.navigationController pushViewController:[[DOCreditsViewController alloc] init] animated:YES];
         }]
-    ] delegate:self];
+    ]];
+
+    BOOL showRemoveJailbreak = !envManager.isJailbroken && envManager.isSupported && (!envManager.isInstalledThroughTrollStore || envManager.isBootstrapped);
+    if (showRemoveJailbreak) {
+        __weak typeof(self) weakSelf = self;
+        [menuActions addObject:[UIAction actionWithTitle:DOLocalizedString(@"Button_Remove_Jailbreak") image:[UIImage systemImageNamed:@"trash" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]] identifier:@"remove-jailbreak" handler:^(__kindof UIAction * _Nonnull action) {
+            [weakSelf confirmRemoveJailbreak];
+        }]];
+    }
+
+    DOActionMenuView *actionView = [[DOActionMenuView alloc] initWithActions:menuActions delegate:self];
     
     [stackView addArrangedSubview: actionView];
+    self.actionView = actionView;
 
     [NSLayoutConstraint activateConstraints:@[
         [actionView.leadingAnchor constraintEqualToAnchor:stackView.leadingAnchor],
@@ -321,18 +339,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
         }
 /********************************** roothide specific ************************************/
 
-        self.jailbreakStarted = YES;
-
-        [actionView hide];
-        [self.jailbreakBtn expandButton: self.jailbreakButtonConstraints];
-
-        self.updateButton.userInteractionEnabled = NO;
-        [DODesignSystem animateWithSpringDuration:0.75 animations:^{
-            [headerView setTransform:CGAffineTransformMakeTranslation(0, -25)];
-            self.updateButton.alpha = 0;
-        } completion:nil];
-        
-        [self startJailbreak];
+        [self beginJailbreakFlow];
         
     }]];
     self.jailbreakBtn.expandedTopReferenceView = headerView;
@@ -387,6 +394,93 @@ static UIImage *DOMakeBrandWordmarkImage(void)
     [super viewWillAppear:animated];
     [self.jailbreakBtn.button setTitle:[self jailbreakButtonTitle] forState:UIControlStateNormal];
     [self updateThemeEffects];
+}
+
+- (void)beginJailbreakFlow
+{
+    self.jailbreakStarted = YES;
+
+    [self.actionView hide];
+    [self.jailbreakBtn expandButton:self.jailbreakButtonConstraints];
+
+    self.updateButton.userInteractionEnabled = NO;
+    DOHeaderView *headerView = self.headerView;
+    [DODesignSystem animateWithSpringDuration:0.75 animations:^{
+        [headerView setTransform:CGAffineTransformMakeTranslation(0, -25)];
+        self.updateButton.alpha = 0;
+    } completion:nil];
+
+    [self startJailbreak];
+}
+
+- (void)confirmRemoveJailbreak
+{
+    if (self.jailbreakStarted || self.navigationController.topViewController != self) {
+        return;
+    }
+
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"Alert_Remove_Jailbreak_Title")
+                                                                             message:DOLocalizedString(@"Alert_Remove_Jailbreak_Pressed_Body")
+                                                                      preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:DOLocalizedString(@"Button_Cancel") style:UIAlertActionStyleCancel handler:nil];
+    UIAlertAction *removeAction = [UIAlertAction actionWithTitle:DOLocalizedString(@"Button_Remove_Jailbreak") style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        if (self.jailbreakStarted) {
+            return;
+        }
+        DOEnvironmentManager *envManager = [DOEnvironmentManager sharedManager];
+        if (envManager.isInstalledThroughTrollStore) {
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                NSError *removeError = [envManager deleteBootstrap];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (removeError) {
+                        UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"Log_Error")
+                                                                                          message:[self displayMessageForError:removeError]
+                                                                                   preferredStyle:UIAlertControllerStyleAlert];
+                        [errAlert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Button_Close") style:UIAlertActionStyleDefault handler:nil]];
+                        [self presentViewController:errAlert animated:YES completion:nil];
+                        return;
+                    }
+                    if (gSystemInfo.jailbreakInfo.rootPath) {
+                        free(gSystemInfo.jailbreakInfo.rootPath);
+                        gSystemInfo.jailbreakInfo.rootPath = NULL;
+                        [envManager locateJailbreakRoot];
+                    }
+                    NSMutableArray<UIAction *> *remainingActions = [NSMutableArray new];
+                    for (UIAction *existingAction in self.actionView.actions) {
+                        if (![existingAction.identifier isEqualToString:@"remove-jailbreak"]) {
+                            [remainingActions addObject:existingAction];
+                        }
+                    }
+                    [self.actionView setActions:remainingActions];
+
+                    UIAlertController *doneAlert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"Removed_Jailbreak_Alert_Title")
+                                                                                       message:DOLocalizedString(@"Removed_Jailbreak_Alert_Message")
+                                                                                preferredStyle:UIAlertControllerStyleAlert];
+                    [doneAlert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Button_Close") style:UIAlertActionStyleDefault handler:nil]];
+                    [self presentViewController:doneAlert animated:YES completion:nil];
+                });
+            });
+            return;
+        }
+
+        if (otherJailbreakActived(false)) {
+            UIAlertController *otherAlert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"Error")
+                                                                                message:DOLocalizedString(@"Your device currently has another jailbreak activated, please reboot device.")
+                                                                         preferredStyle:UIAlertControllerStyleAlert];
+            [otherAlert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Button_Close") style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:otherAlert animated:YES completion:nil];
+            return;
+        }
+
+        self.startedDirectRemove = YES;
+        [[DOPreferenceManager sharedManager] setPreferenceValue:@YES forKey:@"removeJailbreakEnabled"];
+        [self.jailbreakBtn.button setTitle:DOLocalizedString(@"Button_Remove_Jailbreak") forState:UIControlStateNormal];
+        [self beginJailbreakFlow];
+    }];
+
+    [alertController addAction:cancelAction];
+    [alertController addAction:removeAction];
+    [self presentViewController:alertController animated:YES completion:nil];
 }
 
 - (NSString *)displayMessageForError:(NSError *)error
@@ -445,6 +539,9 @@ static UIImage *DOMakeBrandWordmarkImage(void)
         BOOL showLogs = YES;
         [jailbreaker runWithError:&error didRemoveJailbreak:&didRemove showLogs:&showLogs];
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.startedDirectRemove && error) {
+                [[DOPreferenceManager sharedManager] setPreferenceValue:@NO forKey:@"removeJailbreakEnabled"];
+            }
             if (error && showLogs) {
                 [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"Jailbreak failed with error: %@", error] debug:NO];
                 [self.navigationController pushViewController:[[DOLogCrashViewController alloc] initWithTitle:[self displayMessageForError:error]] animated:YES];
@@ -586,7 +683,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 
 - (BOOL)actionMenuShowsChevronForAction:(UIAction *)action
 {
-    if ([action.identifier isEqualToString:@"settings"] || [action.identifier isEqualToString:@"credits"]) return YES;
+    if ([action.identifier isEqualToString:@"settings"] || [action.identifier isEqualToString:@"credits"] || [action.identifier isEqualToString:@"remove-jailbreak"]) return YES;
     return NO;
 }
 

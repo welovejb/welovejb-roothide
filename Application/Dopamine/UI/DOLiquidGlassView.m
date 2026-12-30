@@ -149,10 +149,15 @@
 
     BOOL showReflection = (_refractionEnabled && _style != DOLiquidGlassStyleBackground);
     _reflectionView.hidden = !showReflection;
+    _reflectionView.layer.cornerRadius = radius;
+    _reflectionView.layer.cornerCurve = kCACornerCurveContinuous;
+    _reflectionView.layer.masksToBounds = YES;
     UIColor *reflectionColor = [DODesignSystem accentColorForThemeKey:themeKey];
+    _reflectionLayer.locations = @[@0.0, @0.45, @1.0];
     _reflectionLayer.colors = @[
-        (id)[reflectionColor colorWithAlphaComponent:0.15].CGColor,
-        (id)[reflectionColor colorWithAlphaComponent:0.0].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.24].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.02].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.10].CGColor,
     ];
 
     [self setNeedsLayout];
@@ -226,6 +231,7 @@
     _glowView.frame = CGRectInset(self.bounds, 1.0, 1.0);
     _glowView.layer.cornerRadius = MAX(radius - 1.0, 0.0);
     _reflectionView.frame = self.bounds;
+    _reflectionView.layer.cornerRadius = radius;
     _reflectionLayer.frame = _reflectionView.bounds;
 
     if (_style != DOLiquidGlassStyleBackground) {

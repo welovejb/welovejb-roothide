@@ -17,6 +17,8 @@
 - (id)init
 {
     if (self = [super init]) {
+        self.clipsToBounds = YES;
+        self.layer.masksToBounds = YES;
         self.stackView = [[UIStackView alloc] init];
         self.stackView.axis = UILayoutConstraintAxisVertical;
         self.stackView.spacing = 0;

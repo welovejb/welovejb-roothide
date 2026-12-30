@@ -150,12 +150,15 @@ jobs:
           fi
           APP_ARCHS="$(lipo -archs "$APP_BIN")"
           echo "Dopamine app binary architectures: ${APP_ARCHS}"
-          for arch in arm64 arm64e; do
-            if ! echo " ${APP_ARCHS} " | grep -q " ${arch} "; then
-              echo "::error::Dopamine app binary is missing required architecture: ${arch} (found: ${APP_ARCHS})"
-              exit 1
-            fi
-          done
+          if ! echo " ${APP_ARCHS} " | grep -q " arm64 "; then
+            echo "::error::Dopamine app binary is missing required architecture: arm64 (found: ${APP_ARCHS})"
+            exit 1
+          fi
+          NESTED_DYLIBS="$(find Application/build/Build/Products/Debug-iphoneos/Dopamine.app/Frameworks -path '*/*.framework/Frameworks/*.dylib' -print)"
+          if [ -n "$NESTED_DYLIBS" ]; then
+            echo "::error::Unexpected nested dylib(s) inside framework bundle: ${NESTED_DYLIBS}"
+            exit 1
+          fi
           for lib in libjailbreak.dylib libroothider.dylib libchoma.dylib libxpf.dylib; do
             LIB_PATH="BaseBin/.build/${lib}"
             if [ ! -f "$LIB_PATH" ]; then
@@ -164,6 +167,12 @@ jobs:
             fi
             LIB_ARCHS="$(lipo -archs "$LIB_PATH")"
             echo "${lib} architectures: ${LIB_ARCHS}"
+            for arch in arm64 arm64e; do
+              if ! echo " ${LIB_ARCHS} " | grep -q " ${arch} "; then
+                echo "::error::${lib} is missing required architecture: ${arch} (found: ${LIB_ARCHS})"
+                exit 1
+              fi
+            done
           done
 
       - name: Upload build log

@@ -10,6 +10,7 @@
 #import "DOGlobalAppearance.h"
 #import "DOThemeManager.h"
 #import "DODesignSystem.h"
+#import "DOLiquidGlassView.h"
 
 @implementation DOActionMenuView
 
@@ -19,12 +20,32 @@
     {
         [self setDelegate:delegate];
         [self setActions:actions];
-        self.backgroundColor = [DOThemeManager menuColorWithAlpha:1.0];
-        self.layer.cornerRadius = 14;
-        self.layer.masksToBounds = YES;
-        self.layer.cornerCurve = kCACornerCurveContinuous;
+        DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
+        if ([DODesignSystem isSeasonalThemeKey:theme.key]) {
+            self.backgroundColor = [UIColor clearColor];
+            [DODesignSystem applyLiquidGlassEffectToView:self themeKey:theme.key style:DOLiquidGlassStyleCard];
+            DOLiquidGlassView *glassView = [[DOLiquidGlassView alloc] initWithFrame:self.bounds theme:theme.key style:DOLiquidGlassStyleCard];
+            glassView.userInteractionEnabled = NO;
+            glassView.isAccessibilityElement = NO;
+            glassView.accessibilityElementsHidden = YES;
+            glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            glassView.layer.borderWidth = 0.0;
+            glassView.layer.shadowOpacity = 0.0;
+            [self insertSubview:glassView atIndex:0];
+        } else {
+            self.backgroundColor = [DOThemeManager menuColorWithAlpha:1.0];
+            self.layer.cornerRadius = 14;
+            self.layer.masksToBounds = YES;
+            self.layer.cornerCurve = kCACornerCurveContinuous;
+        }
     }
     return self;
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    [DODesignSystem updateGlassShadowPathForView:self];
 }
 
 - (void)setActions:(NSArray *)actions

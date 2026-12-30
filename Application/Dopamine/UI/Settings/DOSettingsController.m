@@ -57,8 +57,9 @@
         });
         return;
     }
-    [self refreshInfoSpecifiers];
-    [self reloadSpecifiers];
+    if (_specifiers) {
+        [self reloadSpecifiers];
+    }
 }
 
 - (void)viewWillAppear:(BOOL)arg1
@@ -80,8 +81,9 @@
         }
     }
 
-    [self refreshInfoSpecifiers];
-    [self reloadSpecifiers];
+    if (_specifiers) {
+        [self reloadSpecifiers];
+    }
 }
 
 - (NSArray *)availableKernelExploitIdentifiers
@@ -271,7 +273,7 @@
                 PSSpecifier *verboseLogSpecifier = [PSSpecifier preferenceSpecifierNamed:DOLocalizedString(@"Settings_Verbose_Logs") target:self set:defSetter get:defGetter detail:nil cell:PSSwitchCell edit:nil];
                 [verboseLogSpecifier setProperty:@YES forKey:@"enabled"];
                 [verboseLogSpecifier setProperty:@"verboseLogsEnabled" forKey:@"key"];
-                [verboseLogSpecifier setProperty:@NO forKey:@"default"];
+                [verboseLogSpecifier setProperty:@YES forKey:@"default"];
                 [specifiers addObject:verboseLogSpecifier];
             }
             
@@ -505,7 +507,7 @@
 - (PSSpecifier *)infoSpecifierWithTitle:(NSString *)title value:(NSString *)value identifier:(NSString *)identifier
 {
     PSSpecifier *specifier = [PSSpecifier preferenceSpecifierNamed:title target:self set:nil get:nil detail:nil cell:PSStaticTextCell edit:nil];
-    [specifier setProperty:NSStringFromClass([DOGlassInfoCell class]) forKey:@"cellClass"];
+    [specifier setProperty:[DOGlassInfoCell class] forKey:@"cellClass"];
     [specifier setProperty:title forKey:@"infoTitle"];
     [specifier setProperty:value ?: @"" forKey:@"infoValue"];
     [specifier setProperty:@YES forKey:@"enabled"];

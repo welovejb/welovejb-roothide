@@ -128,6 +128,7 @@ workflows:
             fi
             git clone --no-checkout "$url" "$dir"
             git -C "$dir" checkout --detach "$ref"
+            git -C "$dir" submodule update --init --recursive
           }
 
           checkout_dep https://github.com/opa334/ChOma.git 7dccded6bc17081c08f5f5cdbd7a4b051543a825 BaseBin/ChOma
@@ -208,15 +209,19 @@ workflows:
 
           APP_ARCHS="$(lipo -archs "$APP_BIN")"
           echo "Application architectures: $APP_ARCHS"
-          for arch in arm64 arm64e; do
-            case " $APP_ARCHS " in
-              *" $arch "*) ;;
-              *)
-                echo "ERROR: Application binary is missing $arch (found: $APP_ARCHS)"
-                exit 1
-                ;;
-            esac
-          done
+          case " $APP_ARCHS " in
+            *" arm64 "*) ;;
+            *)
+              echo "ERROR: Application binary is missing arm64 (found: $APP_ARCHS)"
+              exit 1
+              ;;
+          esac
+
+          NESTED_DYLIBS="$(find Application/build/Build/Products/Debug-iphoneos/Dopamine.app/Frameworks -path '*/*.framework/Frameworks/*.dylib' -print)"
+          if [ -n "$NESTED_DYLIBS" ]; then
+            echo "ERROR: Unexpected nested dylib(s) inside framework bundle: $NESTED_DYLIBS"
+            exit 1
+          fi
 
           for lib in libjailbreak.dylib libroothider.dylib libchoma.dylib libxpf.dylib; do
             LIB_PATH="BaseBin/.build/$lib"
@@ -226,6 +231,15 @@ workflows:
             fi
             LIB_ARCHS="$(lipo -archs "$LIB_PATH")"
             echo "$lib architectures: $LIB_ARCHS"
+            for arch in arm64 arm64e; do
+              case " $LIB_ARCHS " in
+                *" $arch "*) ;;
+                *)
+                  echo "ERROR: $lib is missing $arch (found: $LIB_ARCHS)"
+                  exit 1
+                  ;;
+              esac
+            done
           done
 
           VERSION="$(cat build-version.txt)"

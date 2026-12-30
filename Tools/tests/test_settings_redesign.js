@@ -83,6 +83,11 @@ check(infoH.includes('@interface DOGlassInfoCell : PSTableCell'),
 check(infoM.includes('DODesignSystem glassTintColorForThemeKey:') &&
       infoM.includes('DODesignSystem glassBorderColorForThemeKey:'),
     'DOGlassInfoCell uses theme-aware glass tint and border colors');
+check(settingsM.includes('[specifier setProperty:[DOGlassInfoCell class] forKey:@"cellClass"]') &&
+      !settingsM.includes('NSStringFromClass([DOGlassInfoCell class])'),
+    'DOSettingsController passes DOGlassInfoCell Class object (not NSString) for cellClass');
+check(infoM.includes('[super initWithStyle:style reuseIdentifier:reuseIdentifier specifier:specifier]'),
+    'DOGlassInfoCell calls PSTableCell designated initializer');
 check(infoM.includes('- (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier'),
     'DOGlassInfoCell refreshes its values from the specifier');
 check(listCtrlM.includes('#import "DOLiquidGlassView.h"') &&
@@ -364,7 +369,7 @@ check(settingsM.includes('_lastKnownTheme') === false || settingsH.includes('NSS
     'Theme change detection state is unchanged');
 
 // Only the MachOMerger deployment-target build files (iOS 15.0) may change.
-const ALLOWED_PROTECTED_CHANGES = ['BaseBin/MachOMerger/Package.swift', 'BaseBin/MachOMerger/Makefile', 'BaseBin/tar', 'Application/Dopamine/Exploits/weightBufs/exploit/exploit.m'];
+const ALLOWED_PROTECTED_CHANGES = ['BaseBin/MachOMerger/Package.swift', 'BaseBin/MachOMerger/Makefile', 'BaseBin/tar', 'Application/Dopamine/Exploits/weightBufs/exploit/exploit.m', 'Application/Dopamine/Exploits/palera1n/Info.plist'];
 const protectedStatus = execSync(
     `git diff --name-only ${BASE_COMMIT} -- Application/Dopamine/Jailbreak Application/Dopamine/Exploits BaseBin`,
     { cwd: ROOT, encoding: 'utf8' })

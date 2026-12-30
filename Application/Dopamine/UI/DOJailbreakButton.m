@@ -8,9 +8,11 @@
 #import "DOJailbreakButton.h"
 #import "DODoubleHelixIndicator.h"
 #import "DOUIManager.h"
+#import "DOPreferenceManager.h"
 #import "DOGlobalAppearance.h"
 #import "DOThemeManager.h"
 #import "DODesignSystem.h"
+#import "DOLiquidGlassView.h"
 
 @implementation DOJailbreakButton
 
@@ -21,6 +23,14 @@
         DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
         if ([DODesignSystem isSeasonalThemeKey:theme.key]) {
             [DODesignSystem applyLiquidGlassEffectToView:self themeKey:theme.key style:DOLiquidGlassStyleButton];
+            DOLiquidGlassView *glassView = [[DOLiquidGlassView alloc] initWithFrame:self.bounds theme:theme.key style:DOLiquidGlassStyleButton];
+            glassView.userInteractionEnabled = NO;
+            glassView.isAccessibilityElement = NO;
+            glassView.accessibilityElementsHidden = YES;
+            glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            glassView.layer.borderWidth = 0.0;
+            glassView.layer.shadowOpacity = 0.0;
+            [self insertSubview:glassView atIndex:0];
         } else {
             self.backgroundColor = [DOThemeManager menuColorWithAlpha:1.0];
             self.layer.cornerRadius = [DODesignSystem cornerRadiusMedium];
@@ -57,8 +67,16 @@
         
     self.didExpand = TRUE;
 
+    // Clip all expanded log/picker subviews to the rounded container while
+    // animating from the button height up to the full panel.
+    self.clipsToBounds = YES;
+    self.layer.masksToBounds = YES;
+    self.layer.shadowOpacity = 0.0;
+    self.layer.shadowPath = nil;
+
     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
     BOOL animated = [DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled];
+    BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
 
     [self setupLog];
     [self setupPackageManagerPicker];
@@ -98,7 +116,11 @@
         [self setupTitle];
     });
 
-    if ([[DOUIManager sharedInstance] enabledPackageManagerKeys].count > 0)
+    if (removeJailbreak) {
+        // Direct removal does not need package manager selection; unlock now.
+        [self unlockMutex];
+    }
+    else if ([[DOUIManager sharedInstance] enabledPackageManagerKeys].count > 0)
     {
         //we can start, unlock the mutex
         [self unlockMutex];
@@ -118,11 +140,12 @@
     [[DOUIManager sharedInstance] setLogView:self.logView];
 
     self.logView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.logView.clipsToBounds = YES;
     [self addSubview:self.logView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.logView.leadingAnchor constraintEqualToAnchor:window.leadingAnchor],
-        [self.logView.trailingAnchor constraintEqualToAnchor:window.trailingAnchor],
+        [self.logView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [self.logView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.logView.topAnchor constraintEqualToAnchor:self.topAnchor],
         [self.logView.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:0]
     ]];
@@ -134,7 +157,8 @@
 {
     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
 
-    if ([[DOUIManager sharedInstance] enabledPackageManagerKeys].count > 0)
+    BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
+    if (removeJailbreak || [[DOUIManager sharedInstance] enabledPackageManagerKeys].count > 0)
         return;
 
     __block BOOL didContinue = NO;
@@ -150,13 +174,14 @@
     }];
 
     self.pkgManagerPickerView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.pkgManagerPickerView.clipsToBounds = YES;
     self.pkgManagerPickerView.alpha = 0.0;
 
     [self addSubview:self.pkgManagerPickerView];
 
     [NSLayoutConstraint activateConstraints:@[
-               [self.pkgManagerPickerView.leadingAnchor constraintEqualToAnchor:window.leadingAnchor],
-        [self.pkgManagerPickerView.trailingAnchor constraintEqualToAnchor:window.trailingAnchor],
+        [self.pkgManagerPickerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [self.pkgManagerPickerView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.pkgManagerPickerView.topAnchor constraintEqualToAnchor:self.topAnchor],
         [self.pkgManagerPickerView.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:0]
     ]];
@@ -174,11 +199,11 @@
 
 - (void)setupTitle
 {
-    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.text = DOLocalizedString(@"Status_Title_Jailbreaking");
+    titleLabel.text = removeJailbreak ? DOLocalizedString(@"Removing Jailbreak") : DOLocalizedString(@"Status_Title_Jailbreaking");
     titleLabel.textColor = [UIColor whiteColor];
     titleLabel.font = [DODesignSystem scaledFontForTextStyle:UIFontTextStyleHeadline weight:UIFontWeightRegular maximumPointSize:28];
     titleLabel.adjustsFontForContentSizeCategory = YES;
@@ -189,7 +214,7 @@
     [self addSubview:titleLabel];
 
     [NSLayoutConstraint activateConstraints:@[
-        [titleLabel.centerXAnchor constraintEqualToAnchor:window.centerXAnchor],
+        [titleLabel.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
         [titleLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:20],
         [titleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:56],
         [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-20],

@@ -25,6 +25,8 @@
 -(id)initWithCallback:(void (^)(BOOL))callback {
     self = [super init];
     if (self) {
+        self.clipsToBounds = YES;
+        self.layer.masksToBounds = YES;
         UIStackView *switchStack = [[UIStackView alloc] init];
         switchStack.axis = UILayoutConstraintAxisHorizontal;
         switchStack.translatesAutoresizingMaskIntoConstraints = NO;

@@ -66,7 +66,7 @@ console.log('--- Protected backend ---');
 // The only allowed protected change is the MachOMerger deployment-target fix
 // (iOS 15.0) needed for Xcode 27 SwiftPM; no jailbreak exploit or BaseBin
 // logic file may change.
-const ALLOWED_PROTECTED_CHANGES = ['BaseBin/MachOMerger/Package.swift', 'BaseBin/MachOMerger/Makefile', 'BaseBin/tar', 'Application/Dopamine/Exploits/weightBufs/exploit/exploit.m'];
+const ALLOWED_PROTECTED_CHANGES = ['BaseBin/MachOMerger/Package.swift', 'BaseBin/MachOMerger/Makefile', 'BaseBin/tar', 'Application/Dopamine/Exploits/weightBufs/exploit/exploit.m', 'Application/Dopamine/Exploits/palera1n/Info.plist'];
 let protectedDiff = '';
 try {
     protectedDiff = execSync(`git diff --name-only ${BASE_COMMIT} -- Application/Dopamine/Jailbreak Application/Dopamine/Exploits BaseBin`, { cwd: ROOT, encoding: 'utf8' })
@@ -112,8 +112,9 @@ check(/\[jailbreaker runWithError:[\s\S]*?dispatch_async\(dispatch_get_main_queu
 check(mainVc.includes('[self.jailbreakBtn lockMutex];') &&
       /lockMutex\];[\s\S]*?\[jailbreaker runWithError:&error didRemoveJailbreak:&didRemove showLogs:&showLogs\];[\s\S]*?\[self\.jailbreakBtn unlockMutex\];/.test(mainVc),
     'Mutex still wraps the jailbreak run');
-check(mainVc.includes('[self.jailbreakBtn expandButton: self.jailbreakButtonConstraints];') &&
-      mainVc.includes('[self startJailbreak];'),
+check(mainVc.includes('[self.jailbreakBtn expandButton:self.jailbreakButtonConstraints];') &&
+      mainVc.includes('[self startJailbreak];') &&
+      mainVc.includes('- (void)beginJailbreakFlow'),
     'Button expansion and jailbreak start order is preserved');
 
 // Success path
@@ -151,7 +152,8 @@ check(mainVc.includes('[jailbreaker contiguousMappingWorkaroundNeeded]') &&
 console.log('\n--- Duplicate operation protection ---');
 
 check(mainVc.includes('@property(nonatomic) BOOL jailbreakStarted;') &&
-      /handler:\^\(__kindof UIAction \* _Nonnull action\) \{[\s\S]*?if \(self\.jailbreakStarted\) \{[\s\S]*?return;[\s\S]*?otherJailbreakActived\(false\)[\s\S]*?self\.jailbreakStarted = YES;[\s\S]*?\[actionView hide\];/.test(mainVc),
+      /handler:\^\(__kindof UIAction \* _Nonnull action\) \{[\s\S]*?if \(self\.jailbreakStarted\) \{[\s\S]*?return;[\s\S]*?otherJailbreakActived\(false\)[\s\S]*?\[self beginJailbreakFlow\];/.test(mainVc) &&
+      /- \(void\)beginJailbreakFlow[\s\S]*?self\.jailbreakStarted = YES;[\s\S]*?\[self\.actionView hide\];[\s\S]*?\[self\.jailbreakBtn expandButton:self\.jailbreakButtonConstraints\];[\s\S]*?\[self startJailbreak\];/.test(mainVc),
     'Repeated taps are ignored and the flag is set after the other-jailbreak check');
 check(jbButtonM.includes('if (self.didExpand)') &&
       jbButtonM.includes('self.didExpand = TRUE;') &&

@@ -31,6 +31,7 @@
         button.translatesAutoresizingMaskIntoConstraints = NO;
         [button setContentHorizontalAlignment:UIControlContentHorizontalAlignmentCenter];
         DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
+        button.backgroundColor = [DODesignSystem glassTintColorForThemeKey:theme.key];
         button.layer.cornerRadius = [DODesignSystem cornerRadiusMedium];
         button.layer.masksToBounds = YES;
         button.layer.cornerCurve = kCACornerCurveContinuous;
