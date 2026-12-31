@@ -35,12 +35,72 @@ workflows:
       - name: Ensure Metal Toolchain
         script: |
           set -euo pipefail
-          if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
-            echo "Metal Toolchain missing; downloading via xcodebuild..."
-            xcodebuild -downloadComponent MetalToolchain
+          echo "xcode-select: $(xcode-select -p)"
+          echo "DEVELOPER_DIR: ${DEVELOPER_DIR:-<unset>}"
+          xcodebuild -showComponent MetalToolchain || true
+
+          check_metal() {
+            xcrun --sdk iphoneos metal --version
+          }
+
+          if check_metal >/dev/null 2>&1; then
+            check_metal
+            echo "OK: Metal Toolchain already ready"
+            exit 0
           fi
-          xcrun --sdk iphoneos metal --version
-          echo "OK: Metal Toolchain ready"
+
+          echo "Attempt 1: xcodebuild -downloadComponent MetalToolchain"
+          xcodebuild -downloadComponent MetalToolchain || sudo xcodebuild -downloadComponent MetalToolchain || true
+          xcodebuild -runFirstLaunch || true
+          xcodebuild -showComponent MetalToolchain || true
+
+          if check_metal >/dev/null 2>&1; then
+            check_metal
+            echo "OK: Metal Toolchain ready after direct download"
+            exit 0
+          fi
+
+          echo "Attempt 2: download+export and import MetalToolchain bundle"
+          METAL_TMP="/tmp/metalToolchainDownload"
+          rm -rf "$METAL_TMP"
+          mkdir -p "$METAL_TMP"
+          xcodebuild -downloadComponent metalToolchain -exportPath "$METAL_TMP" || true
+          ls -la "$METAL_TMP" || true
+          BUNDLE="$(find "$METAL_TMP" -maxdepth 2 -name '*.exportedBundle' | head -n 1 || true)"
+          if [ -n "$BUNDLE" ]; then
+            echo "Importing bundle: $BUNDLE"
+            xcodebuild -importComponent metalToolchain -importPath "$BUNDLE" || sudo xcodebuild -importComponent metalToolchain -importPath "$BUNDLE" || true
+          fi
+          rm -rf "$METAL_TMP"
+          xcodebuild -showComponent MetalToolchain || true
+
+          if check_metal >/dev/null 2>&1; then
+            check_metal
+            echo "OK: Metal Toolchain ready after import"
+            exit 0
+          fi
+
+          echo "Attempt 3: inspect installed Toolchains / AssetsV2"
+          ls -la "$(xcode-select -p)/Toolchains" || true
+          ls -la /Library/Developer/Toolchains || true
+          find /System/Library/AssetsV2/com_apple_MobileAsset_MetalToolchain -maxdepth 4 2>/dev/null || true
+
+          DEV_TOOLCHAINS="$(xcode-select -p)/Toolchains"
+          METAL_TC="$(find "$DEV_TOOLCHAINS" /Library/Developer/Toolchains -maxdepth 1 -name 'Metal*.xctoolchain' 2>/dev/null | head -n 1 || true)"
+          if [ -n "$METAL_TC" ] && [ -d "$METAL_TC/usr" ]; then
+            echo "Found Metal toolchain directory: $METAL_TC — copying into XcodeDefault.xctoolchain"
+            sudo cp -Rn "$METAL_TC/usr/." "$DEV_TOOLCHAINS/XcodeDefault.xctoolchain/usr/" || true
+          fi
+
+          if check_metal >/dev/null 2>&1; then
+            check_metal
+            echo "OK: Metal Toolchain ready after toolchain copy"
+            exit 0
+          fi
+
+          echo "ERROR: Metal Toolchain is still unavailable after all attempts."
+          check_metal || true
+          exit 1
 
       - name: Record build environment
         script: |
