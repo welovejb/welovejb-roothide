@@ -4,6 +4,7 @@
 #import <sys/stat.h>
 #import <sys/utsname.h>
 #import <sys/wait.h>
+#import <errno.h>
 #import <signal.h>
 #import <unistd.h>
 #import <fcntl.h>

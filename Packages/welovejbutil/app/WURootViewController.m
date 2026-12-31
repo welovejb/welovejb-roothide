@@ -1,6 +1,7 @@
 #import "WURootViewController.h"
 #import "WUAppDelegate.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <errno.h>
 #import <spawn.h>
 #import <sys/wait.h>
 #import <unistd.h>

@@ -75,8 +75,8 @@ rootlesshooks: .build .include libjailbreak
 	@cp rootlesshooks/.theos/obj/rootlesshooks.dylib .build
 
 dopamine: .build .include libjailbreak XPF ChOma
-	$(MAKE) -C dopamine
-	@cp dopamine/dopamine .build
+# 	$(MAKE) -C dopamine
+# 	@cp dopamine/dopamine .build
 
 .build:
 	rm -rf .build

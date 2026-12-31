@@ -1,4 +1,4 @@
-CC = clang
+CC := $(shell xcrun --sdk iphoneos --find clang)
 SDK := $(shell xcrun --sdk iphoneos --show-sdk-path)
 ARCH_FLAGS = -arch arm64 -arch arm64e -miphoneos-version-min=15.0 -isysroot $(SDK)
 OBJC_FLAGS = $(ARCH_FLAGS) -fobjc-arc -O2 -Wall -Wno-deprecated-declarations

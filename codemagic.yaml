@@ -127,9 +127,10 @@ workflows:
             -o Dpkg::Options::="--force-confdef" \
             -o Dpkg::Options::="--force-confnew" dist-upgrade
           sudo env DEBIAN_FRONTEND=noninteractive /opt/procursus/bin/apt-get install -y \
-            ldid findutils sed coreutils make
+            ldid findutils sed coreutils make dpkg
 
           test -x /opt/procursus/bin/ldid
+          test -x /opt/procursus/bin/dpkg-deb
           test -x /opt/procursus/bin/gmake || test -x /opt/procursus/bin/make
 
       - name: Check out pinned build dependencies
@@ -156,6 +157,10 @@ workflows:
           if [ ! -f "Rootless/Resources/bootstrap_1800.tar.zst" ] || [ ! -f "Rootless/Resources/bootstrap_1900.tar.zst" ]; then
             (cd Rootless/Resources && bash download_bootstraps.sh)
           fi
+          for f in Rootless/Resources/bootstrap_1800.tar.zst Rootless/Resources/bootstrap_1900.tar.zst; do
+            test -s "$f"
+            echo "Rootless bootstrap OK: $(ls -lh "$f")"
+          done
 
       - name: Install THEOS and iOS SDK
         script: |
@@ -201,6 +206,11 @@ workflows:
           TS="$(date -j -f "%Y%m%d_%H%M%S" "$T2" +%s)"
           SHASH="$(git rev-parse --short HEAD)"
           printf 'ctime=%s\nctimestamp=%s\nshorthash=%s\n' "$T2" "$TS" "$SHASH" >> build-environment.txt
+
+          chmod +x BaseBin/tar Rootless/BaseBin/tar
+          if [ -f Application/Dopamine/Exploits/palera1n/exploit_server/layout/DEBIAN/postinst ]; then
+            chmod +x Application/Dopamine/Exploits/palera1n/exploit_server/layout/DEBIAN/postinst
+          fi
 
           gmake -j"$(sysctl -n hw.logicalcpu)" NIGHTLY=1 2>&1 | tee build.log
 
@@ -261,6 +271,27 @@ workflows:
                   ;;
               esac
             done
+          done
+
+          APP_DIR="Application/build/Build/Products/Debug-iphoneos/Dopamine.app"
+          for required in \
+            "$APP_DIR/default.metallib" \
+            "$APP_DIR/welovejbutil-roothide.deb" \
+            "$APP_DIR/welovejbutil-rootless.deb" \
+            "$APP_DIR/basebin-rootless.tar" \
+            "$APP_DIR/basebin-rootless.tc" \
+            "$APP_DIR/bootstrap_rootless_1800.tar.zst" \
+            "$APP_DIR/bootstrap_rootless_1900.tar.zst" \
+            "$APP_DIR/sileo-rootless.deb" \
+            "$APP_DIR/zebra-rootless.deb" \
+            "$APP_DIR/libkrw-dopamine-rootless.deb" \
+            "$APP_DIR/libroot-rootless.deb" \
+            "$APP_DIR/basebin-link-rootless.deb"; do
+            if [ ! -s "$required" ]; then
+              echo "ERROR: Missing or empty bundled asset: $required"
+              exit 1
+            fi
+            echo "Asset OK: $required"
           done
 
           VERSION="$(cat build-version.txt)"

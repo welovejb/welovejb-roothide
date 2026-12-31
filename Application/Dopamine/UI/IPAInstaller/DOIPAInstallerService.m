@@ -6,6 +6,7 @@
 #import "DOIPAInstallerService.h"
 #import "DOEnvironmentManager.h"
 #import <libjailbreak/util.h>
+#import <errno.h>
 #import <spawn.h>
 #import <sys/stat.h>
 #import <sys/wait.h>
