@@ -3,6 +3,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <errno.h>
 #import <spawn.h>
+#import <sys/utsname.h>
 #import <sys/wait.h>
 #import <unistd.h>
 
@@ -127,18 +128,29 @@ extern char **environ;
 }
 
 - (void)refreshSystemInfo {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSString *out = nil;
-        if ([self runHelperWithArgs:@[@"info"] output:&out] == 0 && out.length > 0) {
-            NSData *data = [out dataUsingEncoding:NSUTF8StringEncoding];
-            NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            if ([dict isKindOfClass:[NSDictionary class]]) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    self.systemInfo = dict;
-                });
-            }
-        }
-    });
+    // Compute system info in-process without spawning the setuid helper on launch.
+    NSString *jbroot = [WUAppDelegate detectedJBRoot];
+    BOOL isRH = [[jbroot lastPathComponent] hasPrefix:@".jbroot-"];
+    struct utsname u;
+    uname(&u);
+    NSOperatingSystemVersion v = [NSProcessInfo processInfo].operatingSystemVersion;
+    NSString *iosStr = [NSString stringWithFormat:@"%ld.%ld.%ld", (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion];
+    NSMutableArray *pms = [NSMutableArray new];
+    NSString *appsDir = [jbroot stringByAppendingPathComponent:@"Applications"];
+    for (NSString *item in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:appsDir error:nil]) {
+        NSString *lower = item.lowercaseString;
+        if ([lower isEqualToString:@"sileo.app"]) [pms addObject:@"Sileo"];
+        else if ([lower isEqualToString:@"zebra.app"]) [pms addObject:@"Zebra"];
+        else if ([lower isEqualToString:@"cydia.app"]) [pms addObject:@"Cydia"];
+    }
+    self.systemInfo = @{
+        @"bootstrap": @"Procursus (WeLoveJB)",
+        @"mode": isRH ? @"RootHide" : @"Rootless",
+        @"jbroot": jbroot ?: @"",
+        @"ios": iosStr,
+        @"arch": [NSString stringWithUTF8String:u.machine ?: "unknown"],
+        @"installedPMs": pms,
+    };
 }
 
 - (void)showAlertWithTitle:(NSString *)title message:(NSString *)message {
@@ -485,14 +497,25 @@ extern char **environ;
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             char *argv[] = {(char *)self.helperPath.fileSystemRepresentation, "uninstall-app", (char *)appPath.fileSystemRepresentation, NULL};
             pid_t pid = 0;
-            posix_spawn(&pid, argv[0], NULL, NULL, argv, environ);
+            int rc = posix_spawn(&pid, argv[0], NULL, NULL, argv, environ);
             int status = 0;
-            while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
+            if (rc == 0) {
+                while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
+            }
+            BOOL ok = (rc == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0);
             dispatch_async(dispatch_get_main_queue(), ^{
-                NSMutableArray *m = self.apps.mutableCopy;
-                [m removeObjectAtIndex:indexPath.row];
-                self.apps = m;
-                [tableView reloadData];
+                if (ok && indexPath.row < (NSInteger)self.apps.count) {
+                    NSMutableArray *m = self.apps.mutableCopy;
+                    [m removeObjectAtIndex:indexPath.row];
+                    self.apps = m;
+                    [tableView reloadData];
+                } else if (!ok) {
+                    UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:@"Uninstall Failed"
+                                                                                      message:[NSString stringWithFormat:@"Could not uninstall %@ (rc=%d).", appName, rc]
+                                                                               preferredStyle:UIAlertControllerStyleAlert];
+                    [errAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                    [self presentViewController:errAlert animated:YES completion:nil];
+                }
             });
         });
     }]];

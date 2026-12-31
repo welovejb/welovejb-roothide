@@ -330,21 +330,16 @@ NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ tr�
             _jailbrokenVersion = [NSString stringWithUTF8String:jbVersionC];
             free(jbVersionC);
         }
+        if (_isJailbroken) {
+            _activeJailbreakMode = jbclient_roothide_jailbroken() ? DOJailbreakModeRootHide : DOJailbreakModeRootless;
+            gWeLoveJBRootlessMode = (_activeJailbreakMode == DOJailbreakModeRootless);
+        }
     });
 }
 
 - (BOOL)isJailbroken
 {
-    if (jbclient_roothide_jailbroken()) {
-        _activeJailbreakMode = DOJailbreakModeRootHide;
-        [self updateJailbreakState];
-        return _isJailbroken;
-    }
-
     [self updateJailbreakState];
-    if (_isJailbroken) {
-        _activeJailbreakMode = DOJailbreakModeRootless;
-    }
     return _isJailbroken;
 }
 
@@ -480,10 +475,18 @@ NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ tr�
     posix_spawnattr_t attr = NULL;
     posix_spawnattr_init(&attr);
      
-    int waitPipe[2];
+    int waitPipe[2] = {-1, -1};
     
     if (!needsLegacySolution) {
-        pipe(waitPipe);
+        if (pipe(waitPipe) != 0) {
+            posix_spawnattr_destroy(&attr);
+            posix_spawn_file_actions_destroy(&act);
+            for (int y = 0; y < i; y++) {
+                free(argBuf[y]);
+            }
+            free(argBuf);
+            return -1;
+        }
         posix_spawn_file_actions_adddup2(&act, waitPipe[0], 3);
     }
     else {
@@ -496,7 +499,7 @@ NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ tr�
     [self runAsRoot:^{
         [self runUnsandboxed:^{
             r = posix_spawn(&pid, argBuf[0], &act, &attr, (char *const *)argBuf, (char *const *)environ);
-            if (needsLegacySolution) {
+            if (r == 0 && needsLegacySolution) {
                 // Legacy solution is a gamble, which is why it was removed and superseeded by --waitfor
                 // But if jailbroken with <3.0.5, jbctl doesn't support --waitfor yet
                 kill(pid, SIGCONT);
@@ -521,6 +524,10 @@ NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ tr�
 
         close(waitPipe[0]);
         close(waitPipe[1]);
+    }
+
+    if (r != 0) {
+        return r;
     }
 
     return cmd_wait_for_exit(pid);

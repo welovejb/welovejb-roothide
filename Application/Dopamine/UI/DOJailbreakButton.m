@@ -26,17 +26,23 @@
     {
         DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
         if ([DODesignSystem isSeasonalThemeKey:theme.key]) {
-            self.backgroundColor = [UIColor clearColor];
             [DODesignSystem applyLiquidGlassEffectToView:self themeKey:theme.key style:DOLiquidGlassStyleButton];
+            self.backgroundColor = [UIColor clearColor];
             DOLiquidGlassView *glassView = [[DOLiquidGlassView alloc] initWithFrame:self.bounds theme:theme.key style:DOLiquidGlassStyleButton];
+            glassView.translatesAutoresizingMaskIntoConstraints = NO;
             glassView.userInteractionEnabled = NO;
             glassView.isAccessibilityElement = NO;
             glassView.accessibilityElementsHidden = YES;
-            glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             glassView.layer.borderWidth = 0.0;
             glassView.layer.shadowOpacity = 0.0;
             self.glassView = glassView;
             [self insertSubview:glassView atIndex:0];
+            [NSLayoutConstraint activateConstraints:@[
+                [glassView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+                [glassView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+                [glassView.topAnchor constraintEqualToAnchor:self.topAnchor],
+                [glassView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            ]];
         } else {
             self.backgroundColor = [DOThemeManager menuColorWithAlpha:0.82];
             self.layer.cornerRadius = [DODesignSystem cornerRadiusMedium];
@@ -90,11 +96,9 @@
     BOOL animated = [DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled];
     BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
 
-    [self setupLog];
-    if (!removeJailbreak) {
-        self.logView.hidden = YES;
-        [self setupJailbreakModePicker];
-    }
+    // Commit the button's starting frame before swapping constraints so Auto Layout
+    // animates smoothly from 60pt up to the expanded sheet without constraint conflicts.
+    [window layoutIfNeeded];
 
     [NSLayoutConstraint deactivateConstraints:constraints];
 
@@ -112,6 +116,12 @@
         topConstraint,
         [self.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:100]
     ]];
+
+    [self setupLog];
+    if (!removeJailbreak) {
+        self.logView.hidden = YES;
+        [self setupJailbreakModePicker];
+    }
 
     [self.button setUserInteractionEnabled:NO];
 
@@ -138,8 +148,6 @@
 
 - (void)setupLog
 {
-    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
-
     if ([[DOUIManager sharedInstance] isDebug])
         self.logView = [[DODebugLogView alloc] init];
     else
@@ -155,16 +163,12 @@
         [self.logView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.logView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.logView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [self.logView.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:0]
+        [self.logView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-100.0]
     ]];
-
-    [window layoutIfNeeded];
 }
 
 - (void)setupJailbreakModePicker
 {
-    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
-
     __block BOOL didContinue = NO;
     __weak typeof(self) weakSelf = self;
     self.modePickerView = [[DOJailbreakModePickerView alloc] initWithCallback:^(DOJailbreakMode mode) {
@@ -204,8 +208,8 @@
     [NSLayoutConstraint activateConstraints:@[
         [self.modePickerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.modePickerView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [self.modePickerView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [self.modePickerView.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:0]
+        [self.modePickerView.topAnchor constraintEqualToAnchor:self.topAnchor constant:56.0],
+        [self.modePickerView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-100.0]
     ]];
 
     if ([DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled]) {
@@ -215,8 +219,6 @@
     } else {
         self.modePickerView.alpha = 1.0;
     }
-
-    [window layoutIfNeeded];
 }
 
 - (void)setupTitle

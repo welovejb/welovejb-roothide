@@ -2,9 +2,7 @@
 //  DOJailbreakModePickerView.m
 //  WeLoveJB
 //
-//  1:1 visual match with Dopamine's package manager picker:
-//  centered title, two side-by-side 110x110 DOAppSwitch tiles with radio circles,
-//  helper caption, and bottom full-width Continue pill button.
+//  Center the choices when space permits and scroll for longer translations.
 //
 
 #import "DOJailbreakModePickerView.h"
@@ -66,16 +64,36 @@ static UIImage *DOMakeModeIconImage(NSString *symbolName, UIColor *topColor, UIC
         _hasSelection = NO;
         _selectedMode = DOJailbreakModeRootHide;
 
+        UIScrollView *scroll = [[UIScrollView alloc] init];
+        scroll.translatesAutoresizingMaskIntoConstraints = NO;
+        scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        [self addSubview:scroll];
+
+        UIStackView *column = [[UIStackView alloc] init];
+        column.axis = UILayoutConstraintAxisVertical;
+        column.alignment = UIStackViewAlignmentCenter;
+        column.translatesAutoresizingMaskIntoConstraints = NO;
+        [scroll addSubview:column];
+
+        UILayoutGuide *content = scroll.contentLayoutGuide;
+        UILayoutGuide *frame = scroll.frameLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [scroll.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor],
+            [scroll.bottomAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.bottomAnchor],
+            [scroll.leadingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.leadingAnchor],
+            [scroll.trailingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor],
+            [column.topAnchor constraintEqualToAnchor:content.topAnchor constant:12],
+            [column.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-16],
+            [column.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+            [column.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+            [column.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
+            [content.heightAnchor constraintGreaterThanOrEqualToAnchor:frame.heightAnchor],
+        ]];
+
         UIStackView *switchStack = [[UIStackView alloc] init];
         switchStack.axis = UILayoutConstraintAxisHorizontal;
         switchStack.spacing = 24.0;
         switchStack.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:switchStack];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [switchStack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [switchStack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor constant:-([DOGlobalAppearance isHomeButtonDevice] ? 0 : 10)],
-        ]];
 
         // RootHide icon (teal -> deep cyan, matching Sileo visual weight in reference screenshot)
         UIImage *rootHideIcon = DOMakeModeIconImage(
@@ -139,14 +157,6 @@ static UIImage *DOMakeModeIconImage(NSString *symbolName, UIColor *topColor, UIC
         title.numberOfLines = 0;
         title.textAlignment = NSTextAlignmentCenter;
         title.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:title];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [title.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [title.bottomAnchor constraintEqualToAnchor:switchStack.topAnchor constant:-30],
-            [title.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:20],
-            [title.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-20],
-        ]];
 
         UILabel *tooltip = [[UILabel alloc] init];
         tooltip.text = DOLocalizedString(@"Select_Jailbreak_Mode_Message");
@@ -156,14 +166,6 @@ static UIImage *DOMakeModeIconImage(NSString *symbolName, UIColor *topColor, UIC
         tooltip.textAlignment = NSTextAlignmentCenter;
         tooltip.numberOfLines = 0;
         tooltip.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:tooltip];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [tooltip.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [tooltip.topAnchor constraintEqualToAnchor:switchStack.bottomAnchor constant:15],
-            [tooltip.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:24],
-            [tooltip.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-24],
-        ]];
 
         self.continueAction = [DOActionMenuButton buttonWithAction:[UIAction actionWithTitle:DOLocalizedString(@"Continue")
                                                                                        image:[UIImage systemImageNamed:@"arrow.right" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
@@ -175,14 +177,31 @@ static UIImage *DOMakeModeIconImage(NSString *symbolName, UIColor *topColor, UIC
         self.continueAction.layer.cornerCurve = kCACornerCurveContinuous;
         self.continueAction.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
         self.continueAction.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:self.continueAction];
+        // Only the spacers should shrink before the column starts scrolling.
+        UIView *above = [[UIView alloc] init];
+        UIView *below = [[UIView alloc] init];
+        [column addArrangedSubview:above];
+        [column addArrangedSubview:title];
+        [column setCustomSpacing:24 afterView:title];
+        [column addArrangedSubview:switchStack];
+        [column setCustomSpacing:14 afterView:switchStack];
+        [column addArrangedSubview:tooltip];
+        [column setCustomSpacing:20 afterView:tooltip];
+        [column addArrangedSubview:below];
+        [column addArrangedSubview:self.continueAction];
 
-        CGFloat continueHeight = MAX(50.0, [DODesignSystem scaledValueForTextStyle:UIFontTextStyleHeadline baseValue:50.0]);
+        NSLayoutConstraint *collapse = [above.heightAnchor constraintEqualToConstant:0];
+        collapse.priority = UILayoutPriorityDefaultLow - 1;
         [NSLayoutConstraint activateConstraints:@[
-            [self.continueAction.heightAnchor constraintGreaterThanOrEqualToConstant:continueHeight],
-            [self.continueAction.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PADDING_BTN_CONTINUE - ([DOGlobalAppearance isHomeButtonDevice] ? 0 : 10)],
-            [self.continueAction.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:PADDING_BTN_CONTINUE],
-            [self.continueAction.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-PADDING_BTN_CONTINUE],
+            collapse,
+            [above.heightAnchor constraintGreaterThanOrEqualToConstant:0],
+            [above.heightAnchor constraintEqualToAnchor:below.heightAnchor],
+            [above.widthAnchor constraintEqualToAnchor:column.widthAnchor],
+            [below.widthAnchor constraintEqualToAnchor:column.widthAnchor],
+            [title.widthAnchor constraintEqualToAnchor:column.widthAnchor constant:-40],
+            [tooltip.widthAnchor constraintEqualToAnchor:column.widthAnchor constant:-48],
+            [self.continueAction.heightAnchor constraintGreaterThanOrEqualToConstant:50],
+            [self.continueAction.widthAnchor constraintEqualToAnchor:column.widthAnchor constant:-2 * PADDING_BTN_CONTINUE],
         ]];
 
         [self updateButtonState];

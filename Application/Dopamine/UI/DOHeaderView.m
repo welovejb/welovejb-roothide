@@ -8,6 +8,7 @@
 #import "DOHeaderView.h"
 #import "DOThemeManager.h"
 #import "DODesignSystem.h"
+#import "DOLiquidGlassView.h"
 
 @interface DOHeaderView ()
 
@@ -64,24 +65,39 @@
         self.accessibilityElementsHidden = NO;
         self.translatesAutoresizingMaskIntoConstraints = NO;
 
-        // Keep the header clean and borderless directly over the wallpaper (matching Dopamine),
-        // with a subtle shadow so text stays readable over bright seasonal wallpapers.
         DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
-        self.backgroundColor = [UIColor clearColor];
-        self.layer.borderWidth = 0.0;
-        self.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-        self.layer.shadowRadius = theme.titleShadow ? 14.0 : 10.0;
-        self.layer.shadowOpacity = theme.titleShadow ? 0.55 : 0.35;
+        if ([DODesignSystem isSeasonalThemeKey:theme.key]) {
+            [DODesignSystem applyLiquidGlassEffectToView:self themeKey:theme.key style:DOLiquidGlassStyleButton];
+            self.backgroundColor = [UIColor clearColor];
+            DOLiquidGlassView *glassView = [[DOLiquidGlassView alloc] initWithFrame:self.bounds theme:theme.key style:DOLiquidGlassStyleButton];
+            glassView.translatesAutoresizingMaskIntoConstraints = NO;
+            glassView.userInteractionEnabled = NO;
+            glassView.isAccessibilityElement = NO;
+            glassView.accessibilityElementsHidden = YES;
+            glassView.layer.borderWidth = 0.0;
+            glassView.layer.shadowOpacity = 0.0;
+            [self insertSubview:glassView atIndex:0];
+            [NSLayoutConstraint activateConstraints:@[
+                [glassView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+                [glassView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+                [glassView.topAnchor constraintEqualToAnchor:self.topAnchor],
+                [glassView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            ]];
+        } else {
+            self.backgroundColor = [UIColor clearColor];
+            self.layer.borderWidth = 0.0;
+            self.layer.shadowColor = [UIColor blackColor].CGColor;
+            self.layer.shadowOffset = CGSizeMake(0.0, 2.0);
+            self.layer.shadowRadius = theme.titleShadow ? 14.0 : 10.0;
+            self.layer.shadowOpacity = theme.titleShadow ? 0.55 : 0.35;
+        }
     }
     return self;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    // Keep shadowPath nil on the borderless transparent header so Core Animation
-    // casts the shadow from the wordmark/text alpha instead of a rectangular box.
-    self.layer.shadowPath = nil;
+    [DODesignSystem updateGlassShadowPathForView:self];
 }
 
 @end

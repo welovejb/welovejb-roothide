@@ -5,12 +5,21 @@
 #import <sys/utsname.h>
 #import <sys/wait.h>
 #import <errno.h>
+#import <dlfcn.h>
 #import <signal.h>
 #import <unistd.h>
 #import <fcntl.h>
 
 extern char **environ;
-extern int reboot3(uint64_t flags, ...);
+typedef int (*reboot3_fn)(uint64_t flags, ...);
+
+static int WUCallReboot(uint64_t flags) {
+    reboot3_fn fn = (reboot3_fn)dlsym(RTLD_DEFAULT, "reboot3");
+    if (fn) {
+        return fn(flags, 0);
+    }
+    return -1;
+}
 
 static NSString *WUDetectJBRoot(void) {
     NSString *envRoot = [[[NSProcessInfo processInfo] environment] objectForKey:@"WLJB_ROOT"];
@@ -330,12 +339,17 @@ static void WUPrintAppsJSON(NSString *jbroot) {
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
-        setuid(0);
-        setgid(0);
-
         if (argc < 2) {
             fprintf(stderr, "Usage: welovejbutil-helper <command> [args]\n");
             return 1;
+        }
+        if (strcmp(argv[1], "--fd") == 0) {
+            // Safeguard: never treat systemhook's internal setuid trampoline args as a command
+            return 0;
+        }
+        if (geteuid() == 0 && getuid() != 0) {
+            setuid(0);
+            setgid(0);
         }
 
         NSString *cmd = [NSString stringWithUTF8String:argv[1]];
@@ -383,7 +397,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         if ([cmd isEqualToString:@"reboot"]) {
-            reboot3(0x8000000000000000ULL, 0);
+            WUCallReboot(0x8000000000000000ULL);
             return WURunCmd(@"/sbin/reboot", @[], NULL);
         }
         if ([cmd isEqualToString:@"kernel-panic"]) {
@@ -442,7 +456,7 @@ int main(int argc, char *argv[]) {
                 }
                 [fm removeItemAtPath:@"/var/jb" error:nil];
             }
-            reboot3(0x8000000000000000ULL, 0);
+            WUCallReboot(0x8000000000000000ULL);
             return 0;
         }
         if ([cmd isEqualToString:@"install-deb"] && argc >= 3) {
