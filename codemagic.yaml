@@ -32,6 +32,16 @@ workflows:
               ;;
           esac
 
+      - name: Ensure Metal Toolchain
+        script: |
+          set -euo pipefail
+          if ! xcrun --sdk iphoneos metal --version >/dev/null 2>&1; then
+            echo "Metal Toolchain missing; downloading via xcodebuild..."
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --sdk iphoneos metal --version
+          echo "OK: Metal Toolchain ready"
+
       - name: Record build environment
         script: |
           # Codemagic may omit optional variables; do not use `set -u` here.
