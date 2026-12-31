@@ -1,15 +1,8 @@
-# roothide Dopamine 3
+<img src="https://raw.githubusercontent.com/welovejb/welovejb-roothide/master/welovejbnormal.png" width="64" />
 
-- Document: https://github.com/roothide/Developer
+# Welovejb
 
-- Support: https://twitter.com/roothideDev
+A rootless/roothide semi-untethered jailbreak for iOS 15.0 - 17.3.1 (arm64e), iOS 15.0 - 18.7.1(A12/A13) and iOS 15.0 - 18.7.1 (arm64). More details will follow here soon.
 
-- Discord: https://discord.gg/ZvY2Yjw8GA
-
-
-# How To Build
-
-- [build your own Dopamine ipa/tipa on github action](BUILD.md).
-
-- or ref to [.github/workflows/roothide.yml](.github/workflows/main.yml) if you want to build it on macOS.
+Please note that all issues related to version support will be deleted without response.
 
