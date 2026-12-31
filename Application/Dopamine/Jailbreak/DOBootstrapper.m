@@ -470,6 +470,9 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
 
 - (NSError *)finalizeBootstrapRootless
 {
+    setenv("PATH", "/sbin:/bin:/usr/sbin:/usr/bin:/var/jb/sbin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/usr/bin", 1);
+    setenv("TERM", "xterm-256color", 1);
+
     if ([[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/prep_bootstrap.sh")]) {
         [[DOUIManager sharedInstance] sendLog:@"Finalizing Rootless Bootstrap" debug:NO];
         int r = exec_cmd_trusted(JBROOT_PATH("/bin/sh"), JBROOT_PATH("/prep_bootstrap.sh"), NULL);
@@ -1163,30 +1166,127 @@ int getCFMajorVersion(void)
 {
     [[DOUIManager sharedInstance] sendLog:@"ReRandomizing Bootstrap" debug:NO];
     
-    uint64_t new_jbrand = jbrand_new();
     uint64_t prev_jbrand = jbrand_current();
+    uint64_t new_jbrand = jbrand_new();
 
     //jbrootPrefix() and jbrand_current() unavailable
     
     NSFileManager* fm = NSFileManager.defaultManager;
+    NSString *bundleBase = @"/var/containers/Bundle/Application";
+    NSString *appGroupBase = @"/var/mobile/Containers/Shared/AppGroup";
+
+    NSString *prevPrimary = [NSString stringWithFormat:@"%@/.jbroot-%016llX", bundleBase, prev_jbrand];
+    NSString *prevSecondary = [NSString stringWithFormat:@"%@/.jbroot-%016llX", appGroupBase, prev_jbrand];
+
+    BOOL secondaryExists = [fm fileExistsAtPath:prevSecondary];
+    BOOL recreateSecondary = NO;
+
+    if (!secondaryExists) {
+        // Recover if an earlier ReRandomizeBootstrap moved primary but failed before moving secondary.
+        NSMutableArray<NSString *> *orphanedSecondaries = [NSMutableArray new];
+        for (NSString *item in [fm contentsOfDirectoryAtPath:appGroupBase error:nil]) {
+            if (!is_jbroot_name((char *)item.UTF8String)) continue;
+            NSString *matchingPrimary = [bundleBase stringByAppendingPathComponent:item];
+            if (![fm fileExistsAtPath:matchingPrimary]) {
+                [orphanedSecondaries addObject:[appGroupBase stringByAppendingPathComponent:item]];
+            }
+        }
+        if (orphanedSecondaries.count == 1) {
+            prevSecondary = orphanedSecondaries.firstObject;
+            secondaryExists = YES;
+            STRAPLOG("Recovered orphaned secondary jbroot: %@", prevSecondary.lastPathComponent);
+        } else if (orphanedSecondaries.count == 0) {
+            recreateSecondary = YES;
+            STRAPLOG("Secondary jbroot missing for %016llX; will recreate.", prev_jbrand);
+        } else {
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Missing secondary jbroot %@ and found %lu orphaned entries in AppGroup.", prevSecondary.lastPathComponent, (unsigned long)orphanedSecondaries.count]}]);
+            return -1;
+        }
+    }
+
+    NSString *jbroot_path = nil;
+    NSString *jbroot_secondary = nil;
+    for (int attempt = 0; attempt < 16; attempt++) {
+        jbroot_path = [NSString stringWithFormat:@"%@/.jbroot-%016llX", bundleBase, new_jbrand];
+        jbroot_secondary = [NSString stringWithFormat:@"%@/.jbroot-%016llX", appGroupBase, new_jbrand];
+        if (new_jbrand != prev_jbrand && ![self fileOrSymlinkExistsAtPath:jbroot_path] && ![self fileOrSymlinkExistsAtPath:jbroot_secondary]) {
+            break;
+        }
+        new_jbrand = jbrand_new();
+    }
+
+    NSError *fsError = nil;
+    if (![fm moveItemAtPath:prevPrimary toPath:jbroot_path error:&fsError]) {
+        completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed moving primary jbroot %@ -> %@: %@", prevPrimary.lastPathComponent, jbroot_path.lastPathComponent, fsError.localizedDescription ?: @"unknown error"]}]);
+        return -1;
+    }
+
+    if (secondaryExists) {
+        fsError = nil;
+        if (![fm moveItemAtPath:prevSecondary toPath:jbroot_secondary error:&fsError]) {
+            // Roll back primary move so the pair never stays split across restarts.
+            NSError *rollbackErr = nil;
+            if (![fm moveItemAtPath:jbroot_path toPath:prevPrimary error:&rollbackErr]) {
+                STRAPLOG("Rollback failed (%@ -> %@): %@", jbroot_path.lastPathComponent, prevPrimary.lastPathComponent, rollbackErr.localizedDescription ?: @"unknown");
+            }
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed moving secondary jbroot %@ -> %@: %@ (code %ld)", prevSecondary.lastPathComponent, jbroot_secondary.lastPathComponent, fsError.localizedDescription ?: @"unknown error", (long)fsError.code]}]);
+            return -1;
+        }
+    } else if (recreateSecondary) {
+        NSDictionary *rootAttr = @{NSFilePosixPermissions:@(0755), NSFileOwnerAccountID:@(0), NSFileGroupOwnerAccountID:@(0)};
+        NSDictionary *tmpAttr = @{NSFilePosixPermissions:@(01777), NSFileOwnerAccountID:@(0), NSFileGroupOwnerAccountID:@(0)};
+        NSDictionary *mobileAttr = @{NSFilePosixPermissions:@(0755), NSFileOwnerAccountID:@(501), NSFileGroupOwnerAccountID:@(501)};
+        if (![fm createDirectoryAtPath:[jbroot_secondary stringByAppendingPathComponent:@"var/tmp"] withIntermediateDirectories:YES attributes:rootAttr error:&fsError] ||
+            ![fm setAttributes:tmpAttr ofItemAtPath:[jbroot_secondary stringByAppendingPathComponent:@"var/tmp"] error:nil] ||
+            ![fm createDirectoryAtPath:[jbroot_secondary stringByAppendingPathComponent:@"var/mobile/Library/Preferences"] withIntermediateDirectories:YES attributes:mobileAttr error:&fsError]) {
+            NSError *rollbackErr = nil;
+            [fm moveItemAtPath:jbroot_path toPath:prevPrimary error:&rollbackErr];
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed recreating secondary jbroot %@: %@", jbroot_secondary.lastPathComponent, fsError.localizedDescription ?: @"unknown error"]}]);
+            return -1;
+        }
+    }
     
-    DOASSERT( [fm moveItemAtPath:[NSString stringWithFormat:@"/var/containers/Bundle/Application/.jbroot-%016llX", prev_jbrand]
-                        toPath:[NSString stringWithFormat:@"/var/containers/Bundle/Application/.jbroot-%016llX", new_jbrand] error:nil] );
+    NSString *privateDir = [jbroot_path stringByAppendingPathComponent:@"private"];
+    if (![fm fileExistsAtPath:privateDir]) {
+        NSDictionary *rootAttr = @{NSFilePosixPermissions:@(0755), NSFileOwnerAccountID:@(0), NSFileGroupOwnerAccountID:@(0)};
+        DOASSERT([fm createDirectoryAtPath:privateDir withIntermediateDirectories:YES attributes:rootAttr error:nil]);
+    }
+    NSString *privateVarLink = [jbroot_path stringByAppendingPathComponent:@"private/var"];
+    if ([self fileOrSymlinkExistsAtPath:privateVarLink]) {
+        fsError = nil;
+        if (![fm removeItemAtPath:privateVarLink error:&fsError]) {
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed removing %@: %@", privateVarLink, fsError.localizedDescription ?: @"unknown error"]}]);
+            return -1;
+        }
+    }
+    fsError = nil;
+    if (![fm createSymbolicLinkAtPath:privateVarLink withDestinationPath:[jbroot_secondary stringByAppendingPathComponent:@"var"] error:&fsError]) {
+        completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed linking %@: %@", privateVarLink, fsError.localizedDescription ?: @"unknown error"]}]);
+        return -1;
+    }
+
+    NSString *varLink = [jbroot_path stringByAppendingPathComponent:@"var"];
+    if (![self fileOrSymlinkExistsAtPath:varLink]) {
+        [fm createSymbolicLinkAtPath:varLink withDestinationPath:@"private/var" error:nil];
+    }
+    NSString *tmpLink = [jbroot_path stringByAppendingPathComponent:@"tmp"];
+    if (![self fileOrSymlinkExistsAtPath:tmpLink]) {
+        [fm createSymbolicLinkAtPath:tmpLink withDestinationPath:@"var/tmp" error:nil];
+    }
     
-    DOASSERT([fm moveItemAtPath:[NSString stringWithFormat:@"/var/mobile/Containers/Shared/AppGroup/.jbroot-%016llX", prev_jbrand]
-                       toPath:[NSString stringWithFormat:@"/var/mobile/Containers/Shared/AppGroup/.jbroot-%016llX", new_jbrand] error:nil]);
-    
-    
-    NSString* jbroot_path = [NSString stringWithFormat:@"/var/containers/Bundle/Application/.jbroot-%016llX", new_jbrand];
-    NSString* jbroot_secondary = [NSString stringWithFormat:@"/var/mobile/Containers/Shared/AppGroup/.jbroot-%016llX", new_jbrand];
-    
-    DOASSERT([fm removeItemAtPath:[jbroot_path stringByAppendingPathComponent:@"/private/var"] error:nil]);
-    DOASSERT([fm createSymbolicLinkAtPath:[jbroot_path stringByAppendingPathComponent:@"/private/var"]
-                    withDestinationPath:[jbroot_secondary stringByAppendingPathComponent:@"/var"] error:nil]);
-    
-    DOASSERT([fm removeItemAtPath:[jbroot_secondary stringByAppendingPathComponent:@".jbroot"] error:nil]);
-    DOASSERT([fm createSymbolicLinkAtPath:[jbroot_secondary stringByAppendingPathComponent:@".jbroot"]
-                    withDestinationPath:jbroot_path error:nil]);
+    NSString *jbrootLink = [jbroot_secondary stringByAppendingPathComponent:@".jbroot"];
+    if ([self fileOrSymlinkExistsAtPath:jbrootLink]) {
+        fsError = nil;
+        if (![fm removeItemAtPath:jbrootLink error:&fsError]) {
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed removing %@: %@", jbrootLink, fsError.localizedDescription ?: @"unknown error"]}]);
+            return -1;
+        }
+    }
+    fsError = nil;
+    if (![fm createSymbolicLinkAtPath:jbrootLink withDestinationPath:jbroot_path error:&fsError]) {
+        completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed linking %@: %@", jbrootLink, fsError.localizedDescription ?: @"unknown error"]}]);
+        return -1;
+    }
     
     find_jbroot(1); //refresh
     
