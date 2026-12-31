@@ -123,7 +123,14 @@ NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ tr�
 
 - (NSString *)activePrebootPath
 {
-    NSString *bootManifestString = [NSString stringWithUTF8String:boot_manifest_hash()];
+    const char *hash = boot_manifest_hash();
+    if (!hash || hash[0] == '\0') {
+        return [self privatePrebootPath];
+    }
+    NSString *bootManifestString = [NSString stringWithUTF8String:hash];
+    if (!bootManifestString) {
+        return [self privatePrebootPath];
+    }
     return [[self privatePrebootPath] stringByAppendingPathComponent:bootManifestString];
 }
 
@@ -395,10 +402,16 @@ NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ tr�
     if (jbinfo(rootPath)) {
         return YES;
     }
+    if (![self isInstalledThroughTrollStore] && getuid() != 0) {
+        return NO;
+    }
     if (find_jbroot(1) != nil) {
         return YES;
     }
     NSString *activePrebootPath = [self activePrebootPath];
+    if (activePrebootPath.length == 0) {
+        return NO;
+    }
     for (NSString *subItem in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:activePrebootPath error:nil]) {
         if ((subItem.length == 15 && [subItem hasPrefix:@"dopamine-"]) || (subItem.length == 9 && [subItem hasPrefix:@"jb-"])) {
             return YES;

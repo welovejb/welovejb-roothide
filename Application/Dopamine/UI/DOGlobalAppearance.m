@@ -81,9 +81,14 @@
 
 + (NSAttributedString*)mainSubtitleString:(NSString*)string
 {
+    NSShadow *shadow = [[NSShadow alloc] init];
+    shadow.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.45];
+    shadow.shadowBlurRadius = 8.0;
+    shadow.shadowOffset = CGSizeMake(0.0, 1.0);
     return [[NSAttributedString alloc] initWithString:string attributes:@{
         NSFontAttributeName: [DODesignSystem scaledFontForTextStyle:UIFontTextStyleSubheadline weight:UIFontWeightMedium maximumPointSize:24],
-        NSForegroundColorAttributeName: [UIColor whiteColor],
+        NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.95],
+        NSShadowAttributeName: shadow,
     }];
 }
 

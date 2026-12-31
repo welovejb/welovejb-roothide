@@ -1,6 +1,6 @@
 //
 //  DOJailbreakButton.m
-//  Dopamine
+//  WeLoveJB
 //
 //  Created by tomt000 on 13/01/2024.
 //
@@ -13,15 +13,20 @@
 #import "DOThemeManager.h"
 #import "DODesignSystem.h"
 #import "DOLiquidGlassView.h"
+#import "DOEnvironmentManager.h"
+
+@interface DOJailbreakButton ()
+@property (nonatomic, strong) DOLiquidGlassView *glassView;
+@end
 
 @implementation DOJailbreakButton
 
 - (instancetype)initWithAction:(UIAction *)actions {
     if (self = [super init])
     {
-        // Apply liquid glass effect
         DOTheme *theme = [[DOThemeManager sharedInstance] enabledTheme];
         if ([DODesignSystem isSeasonalThemeKey:theme.key]) {
+            self.backgroundColor = [UIColor clearColor];
             [DODesignSystem applyLiquidGlassEffectToView:self themeKey:theme.key style:DOLiquidGlassStyleButton];
             DOLiquidGlassView *glassView = [[DOLiquidGlassView alloc] initWithFrame:self.bounds theme:theme.key style:DOLiquidGlassStyleButton];
             glassView.userInteractionEnabled = NO;
@@ -30,9 +35,10 @@
             glassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             glassView.layer.borderWidth = 0.0;
             glassView.layer.shadowOpacity = 0.0;
+            self.glassView = glassView;
             [self insertSubview:glassView atIndex:0];
         } else {
-            self.backgroundColor = [DOThemeManager menuColorWithAlpha:1.0];
+            self.backgroundColor = [DOThemeManager menuColorWithAlpha:0.82];
             self.layer.cornerRadius = [DODesignSystem cornerRadiusMedium];
             self.layer.masksToBounds = YES;
             self.layer.cornerCurve = kCACornerCurveContinuous;
@@ -42,6 +48,7 @@
 
         self.button = [DOActionMenuButton buttonWithAction:actions chevron:NO];
         [self.button setContentHorizontalAlignment:UIControlContentHorizontalAlignmentCenter];
+        self.button.alpha = 0.92;
         self.button.accessibilityLabel = actions.title;
         self.button.accessibilityHint = DOLocalizedString(@"Hint_Jailbreak_Button");
         self.button.translatesAutoresizingMaskIntoConstraints = NO;
@@ -62,28 +69,35 @@
     if (self.didExpand)
         return;
 
-    //We're doing some setup, let's lock the mutex
+    // Hold the mutex until the user selects RootHide/Rootless and taps Continue.
     [self lockMutex];
-        
+
     self.didExpand = TRUE;
 
-    // Clip all expanded log/picker subviews to the rounded container while
-    // animating from the button height up to the full panel.
     self.clipsToBounds = YES;
     self.layer.masksToBounds = YES;
+    self.layer.borderWidth = 0.0;
     self.layer.shadowOpacity = 0.0;
     self.layer.shadowPath = nil;
+    self.layer.cornerRadius = 26.0;
+    self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    if (self.glassView) {
+        self.glassView.style = DOLiquidGlassStyleBackground;
+        self.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.32];
+    }
 
     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
     BOOL animated = [DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled];
+    BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
 
     [self setupLog];
+    if (!removeJailbreak) {
+        self.logView.hidden = YES;
+        [self setupJailbreakModePicker];
+    }
 
     [NSLayoutConstraint deactivateConstraints:constraints];
 
-    // Anchor the expanded view to the existing header/log panel instead of guessing
-    // the position from the window height. This works on home-button phones,
-    // notched phones and iPad.
     NSLayoutConstraint *topConstraint;
     UIView *referenceView = self.expandedTopReferenceView;
     if (referenceView && referenceView.window == window) {
@@ -96,28 +110,30 @@
         [self.leadingAnchor constraintEqualToAnchor:window.leadingAnchor],
         [self.trailingAnchor constraintEqualToAnchor:window.trailingAnchor],
         topConstraint,
-        [self.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:100] // slightly out of the screen to hide corners on i8
+        [self.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:100]
     ]];
-    
+
     [self.button setUserInteractionEnabled:NO];
 
     if (animated) {
-        [UIView animateWithDuration: 0.2 animations:^{ [self.button setAlpha:0.0]; }];
+        [UIView animateWithDuration:0.2 animations:^{
+            [self.button setAlpha:0.0];
+        }];
     } else {
         [self.button setAlpha:0.0];
     }
     [DODesignSystem animateWithSpringDuration:0.75 animations:^{
         [window layoutIfNeeded];
+        self.alpha = 1.0;
         [self.button setAlpha:0.0];
     } completion:nil];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         [self setupTitle];
     });
 
-    // Mode selection (RootHide vs Rootless) already occurred before expandButton:;
-    // package manager preferences are configured in Settings (with WeLoveJBUtil ON by default).
-    [self unlockMutex];
-
+    if (removeJailbreak) {
+        [self unlockMutex];
+    }
 }
 
 - (void)setupLog
@@ -128,7 +144,7 @@
         self.logView = [[DODebugLogView alloc] init];
     else
         self.logView = [[DOLyricsLogView alloc] init];
-    
+
     [[DOUIManager sharedInstance] setLogView:self.logView];
 
     self.logView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -145,45 +161,59 @@
     [window layoutIfNeeded];
 }
 
-- (void)setupPackageManagerPicker
+- (void)setupJailbreakModePicker
 {
     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
 
-    BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
-    if (removeJailbreak || [[DOUIManager sharedInstance] enabledPackageManagerKeys].count > 0)
-        return;
-
     __block BOOL didContinue = NO;
-    self.pkgManagerPickerView = [[DOPkgManagerPickerView alloc] initWithCallback:^(BOOL success) {
-        // Adapter guard: a second tap must not run the callback or unlock the mutex twice.
+    __weak typeof(self) weakSelf = self;
+    self.modePickerView = [[DOJailbreakModePickerView alloc] initWithCallback:^(DOJailbreakMode mode) {
         if (didContinue) {
             return;
         }
         didContinue = YES;
-        [self.pkgManagerPickerView removeFromSuperview];
-        self.logView.hidden = NO;
-        [self unlockMutex];
+        // Transient selection: NEVER persisted to preferences.
+        [DOEnvironmentManager sharedManager].selectedJailbreakMode = mode;
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"Selected mode: %@", mode == DOJailbreakModeRootless ? @"Rootless" : @"RootHide"] debug:NO];
+
+        UIView *picker = weakSelf.modePickerView;
+        weakSelf.logView.hidden = NO;
+        weakSelf.logView.alpha = 0.0;
+        if ([DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled]) {
+            [UIView animateWithDuration:0.25 animations:^{
+                picker.alpha = 0.0;
+                weakSelf.logView.alpha = 1.0;
+            } completion:^(BOOL finished) {
+                [picker removeFromSuperview];
+                weakSelf.modePickerView = nil;
+                [weakSelf unlockMutex];
+            }];
+        } else {
+            [picker removeFromSuperview];
+            weakSelf.modePickerView = nil;
+            weakSelf.logView.alpha = 1.0;
+            [weakSelf unlockMutex];
+        }
     }];
 
-    self.pkgManagerPickerView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.pkgManagerPickerView.clipsToBounds = YES;
-    self.pkgManagerPickerView.alpha = 0.0;
-
-    [self addSubview:self.pkgManagerPickerView];
+    self.modePickerView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.modePickerView.clipsToBounds = YES;
+    self.modePickerView.alpha = 0.0;
+    [self addSubview:self.modePickerView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.pkgManagerPickerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [self.pkgManagerPickerView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [self.pkgManagerPickerView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [self.pkgManagerPickerView.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:0]
+        [self.modePickerView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [self.modePickerView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [self.modePickerView.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [self.modePickerView.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:0]
     ]];
-    
+
     if ([DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled]) {
-        [UIView animateWithDuration:0.25 delay:0.25 options: UIViewAnimationOptionCurveEaseInOut animations:^{
-            self.pkgManagerPickerView.alpha = 1.0;
+        [UIView animateWithDuration:0.25 delay:0.25 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+            self.modePickerView.alpha = 1.0;
         } completion:nil];
     } else {
-        self.pkgManagerPickerView.alpha = 1.0;
+        self.modePickerView.alpha = 1.0;
     }
 
     [window layoutIfNeeded];
@@ -234,7 +264,6 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    // Create or refresh the shadow path only after layout gives valid bounds.
     [DODesignSystem updateGlassShadowPathForView:self];
 }
 
@@ -242,9 +271,9 @@
 {
     self.button.userInteractionEnabled = enabled;
     if (enabled) {
-        self.alpha = 1.0;
+        self.alpha = 0.90;
     } else {
-        self.alpha = 0.7;
+        self.alpha = 0.58;
     }
 }
 
@@ -255,7 +284,7 @@
 
 #pragma mark - Mutex
 
--(void)lockMutex
+- (void)lockMutex
 {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -264,7 +293,7 @@
     pthread_mutex_lock(&self->_canStartJailbreak);
 }
 
--(void)unlockMutex
+- (void)unlockMutex
 {
     pthread_mutex_unlock(&self->_canStartJailbreak);
 }

@@ -230,7 +230,7 @@
                 
                 PSSpecifier *kernelExploitSpecifier = [PSSpecifier preferenceSpecifierNamed:DOLocalizedString(@"Kernel Exploit") target:self set:defSetter get:expGetter detail:nil cell:PSLinkListCell edit:nil];
                 [kernelExploitSpecifier setProperty:@YES forKey:@"enabled"];
-                [kernelExploitSpecifier setProperty:exploitManager.preferredKernelExploit.identifier forKey:@"default"];
+                [kernelExploitSpecifier setProperty:(exploitManager.preferredKernelExploit.identifier ?: @"none") forKey:@"default"];
                 kernelExploitSpecifier.detailControllerClass = [DOPSExploitListItemsController class];
                 [kernelExploitSpecifier setProperty:@"availableKernelExploitIdentifiers" forKey:@"valuesDataSource"];
                 [kernelExploitSpecifier setProperty:@"availableKernelExploitNames" forKey:@"titlesDataSource"];
@@ -252,7 +252,7 @@
                     [pacBypassSpecifier setProperty:@"availablePACBypassIdentifiers" forKey:@"valuesDataSource"];
                     [pacBypassSpecifier setProperty:@"availablePACBypassNames" forKey:@"titlesDataSource"];
                     [pacBypassSpecifier setProperty:@"selectedPACBypass" forKey:@"key"];
-                    [pacBypassSpecifier setProperty:([envManager isPACBypassRequired] ? _availablePACBypasses.firstObject.identifier : @"none") forKey:@"recommendedExploitIdentifier"];
+                    [pacBypassSpecifier setProperty:([envManager isPACBypassRequired] ? (_availablePACBypasses.firstObject.identifier ?: @"none") : @"none") forKey:@"recommendedExploitIdentifier"];
                     [specifiers addObject:pacBypassSpecifier];
                     
                     NSString *pplBypassName = @"PPL Bypass";
@@ -263,7 +263,7 @@
 
                     PSSpecifier *pplBypassSpecifier = [PSSpecifier preferenceSpecifierNamed:DOLocalizedString(pplBypassName) target:self set:defSetter get:expGetter detail:nil cell:PSLinkListCell edit:nil];
                     [pplBypassSpecifier setProperty:@YES forKey:@"enabled"];
-                    [pplBypassSpecifier setProperty:exploitManager.preferredPPLBypass.identifier forKey:@"default"];
+                    [pplBypassSpecifier setProperty:(exploitManager.preferredPPLBypass.identifier ?: @"none") forKey:@"default"];
                     pplBypassSpecifier.detailControllerClass = [DOPSExploitListItemsController class];
                     [pplBypassSpecifier setProperty:@"availablePPLBypassIdentifiers" forKey:@"valuesDataSource"];
                     [pplBypassSpecifier setProperty:@"availablePPLBypassNames" forKey:@"titlesDataSource"];
@@ -340,18 +340,25 @@
 
             PSSpecifier *autoSileoSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Sileo" target:self set:@selector(setPackageManagerSwitchValue:specifier:) get:@selector(readPackageManagerSwitchValue:) detail:nil cell:PSSwitchCell edit:nil];
             [autoSileoSpecifier setProperty:@YES forKey:@"enabled"];
+            [autoSileoSpecifier setProperty:@"autoInstallSileo" forKey:@"key"];
+            [autoSileoSpecifier setProperty:@NO forKey:@"default"];
             [autoSileoSpecifier setProperty:@"org.coolstar.SileoStore" forKey:@"pkgManagerKey"];
+            autoSileoSpecifier.identifier = @"autoInstallSileo";
             [specifiers addObject:autoSileoSpecifier];
 
             PSSpecifier *autoZebraSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Zebra" target:self set:@selector(setPackageManagerSwitchValue:specifier:) get:@selector(readPackageManagerSwitchValue:) detail:nil cell:PSSwitchCell edit:nil];
             [autoZebraSpecifier setProperty:@YES forKey:@"enabled"];
+            [autoZebraSpecifier setProperty:@"autoInstallZebra" forKey:@"key"];
+            [autoZebraSpecifier setProperty:@NO forKey:@"default"];
             [autoZebraSpecifier setProperty:@"xyz.willy.Zebra" forKey:@"pkgManagerKey"];
+            autoZebraSpecifier.identifier = @"autoInstallZebra";
             [specifiers addObject:autoZebraSpecifier];
 
             PSSpecifier *autoUtilSpecifier = [PSSpecifier preferenceSpecifierNamed:@"WeLoveJBUtil" target:self set:@selector(setAutoInstallWeLoveJBUtil:specifier:) get:@selector(readAutoInstallWeLoveJBUtil:) detail:nil cell:PSSwitchCell edit:nil];
             [autoUtilSpecifier setProperty:@YES forKey:@"enabled"];
             [autoUtilSpecifier setProperty:@"autoInstallWeLoveJBUtil" forKey:@"key"];
             [autoUtilSpecifier setProperty:@YES forKey:@"default"];
+            autoUtilSpecifier.identifier = @"autoInstallWeLoveJBUtil";
             [specifiers addObject:autoUtilSpecifier];
 
             if (envManager.isBootstrapped) {
@@ -441,7 +448,7 @@
         themeSpecifier.detailControllerClass = [DOPSListItemsController class];
         [themeSpecifier setProperty:@YES forKey:@"enabled"];
         [themeSpecifier setProperty:@"theme" forKey:@"key"];
-        [themeSpecifier setProperty:[[self themeIdentifiers] firstObject] forKey:@"default"];
+        [themeSpecifier setProperty:([[self themeIdentifiers] firstObject] ?: DOAutoThemeSelectionKey) forKey:@"default"];
         [themeSpecifier setProperty:@"themeIdentifiers" forKey:@"valuesDataSource"];
         [themeSpecifier setProperty:@"themeNames" forKey:@"titlesDataSource"];
         [specifiers addObject:themeSpecifier];
@@ -679,6 +686,9 @@
 - (id)readPreferenceValue:(PSSpecifier*)specifier
 {
     NSString *key = [specifier propertyForKey:@"key"];
+    if (!key) {
+        return [specifier propertyForKey:@"default"];
+    }
     id value = [[DOPreferenceManager sharedManager] preferenceValueForKey:key];
     if (!value) {
         return [specifier propertyForKey:@"default"];

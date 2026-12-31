@@ -58,22 +58,22 @@ struct LiquidGlass {
     static let regular = Self.init(
         shaderUniforms: .init(
             glassThickness: 10,
-            refractiveIndex: 1.48,
-            dispersionStrength: 6,
-            fresnelDistanceRange: 55,
-            fresnelIntensity: 0.30,
-            fresnelEdgeSharpness: 3.0,
-            glareDistanceRange: 28,
-            glareAngleConvergence: 0.15,
+            refractiveIndex: 1.08,
+            dispersionStrength: 0,
+            fresnelDistanceRange: 70,
+            fresnelIntensity: 0,
+            fresnelEdgeSharpness: 0,
+            glareDistanceRange: 24,
+            glareAngleConvergence: 0.1,
             glareOppositeSideBias: 1.0,
-            glareIntensity: 0.14,
-            glareEdgeSharpness: -0.15,
+            glareIntensity: 0.03,
+            glareEdgeSharpness: -0.35,
             glareDirectionOffset: -.pi / 4
         ),
         backgroundTextureSizeCoefficient: 1.0,
-        backgroundTextureScaleCoefficient: 0.25,
-        backgroundTextureBlurRadius: 0.25,
-        tintColor: UIColor(white: 1.0, alpha: 0.05)
+        backgroundTextureScaleCoefficient: 0.35,
+        backgroundTextureBlurRadius: 6.0,
+        tintColor: UIColor(red: 0.04, green: 0.06, blue: 0.09, alpha: 0.32)
     )
 }
 

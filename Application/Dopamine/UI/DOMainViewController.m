@@ -13,8 +13,6 @@
 #import "DOActionMenuButton.h"
 #import "DOUpdateViewController.h"
 #import "DOLogCrashViewController.h"
-#import "DOHomeLogPanelView.h"
-#import "DOJailbreakModePickerView.h"
 #import "DOIPAInstallerViewController.h"
 #import <pthread.h>
 #import <sys/sysctl.h>
@@ -36,15 +34,20 @@ typedef NS_ENUM(NSInteger, DOMainTab) {
 static UIImage *DOMakeBrandWordmarkImage(void)
 {
     NSString *text = @"WeLoveJB";
-    UIFont *font = [UIFont systemFontOfSize:38 weight:UIFontWeightHeavy];
+    UIFont *font = [UIFont systemFontOfSize:42 weight:UIFontWeightHeavy];
+    NSShadow *shadow = [[NSShadow alloc] init];
+    shadow.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.35];
+    shadow.shadowBlurRadius = 10.0;
+    shadow.shadowOffset = CGSizeMake(0.0, 2.0);
     NSDictionary<NSAttributedStringKey, id> *attributes = @{
         NSFontAttributeName: font,
         NSForegroundColorAttributeName: [UIColor whiteColor],
+        NSShadowAttributeName: shadow,
     };
     CGSize textSize = [text sizeWithAttributes:attributes];
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(ceil(textSize.width), ceil(textSize.height))];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(ceil(textSize.width) + 12.0, ceil(textSize.height) + 12.0)];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
-        [text drawAtPoint:CGPointZero withAttributes:attributes];
+        [text drawAtPoint:CGPointMake(6.0, 6.0) withAttributes:attributes];
     }];
 }
 
@@ -54,13 +57,9 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 @property NSArray<NSLayoutConstraint *> *jailbreakButtonConstraints;
 @property (nonatomic, weak) DOHeaderView *headerView;
 @property (nonatomic, weak) DOActionMenuView *actionView;
-@property (nonatomic, strong) DOHomeLogPanelView *homeLogPanel;
 @property (nonatomic, strong) UIView *homeContainerView;
 @property (nonatomic, strong) UIView *tabContentView;
-@property (nonatomic, strong) UIViewController *activeChildVC;
-@property (nonatomic, strong) DOSettingsController *settingsVC;
 @property (nonatomic, strong) DOIPAInstallerViewController *ipaInstallerVC;
-@property (nonatomic, strong) DOCreditsViewController *creditsVC;
 
 @property (nonatomic, strong) UIButton *drawerButton;
 @property (nonatomic, strong) UIView *drawerDimView;
@@ -69,9 +68,6 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 @property (nonatomic, strong) NSArray<UIButton *> *drawerTabButtons;
 @property (nonatomic, assign) BOOL drawerOpen;
 @property (nonatomic, assign) DOMainTab currentTab;
-
-@property (nonatomic, strong) UIView *modePickerOverlay;
-@property (nonatomic, strong) DOJailbreakModePickerView *modePickerView;
 
 @property DOActionMenuButton *updateButton;
 @property (nonatomic) BOOL hideStatusBar;
@@ -109,8 +105,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 - (void)setupBackgroundGlass {
     NSString *currentTheme = [[DOThemeManager sharedInstance] enabledTheme].key;
     _backgroundGlassView = [[DOLiquidGlassView alloc] initWithFrame:self.view.bounds theme:currentTheme style:DOLiquidGlassStyleBackground];
-    // ~10% clearer than before so the wallpaper stays clearly visible through frosted glass.
-    _backgroundGlassView.alpha = 0.22;
+    _backgroundGlassView.alpha = 0.25;
     _backgroundGlassView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view insertSubview:_backgroundGlassView atIndex:0];
 }
@@ -232,7 +227,6 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [[DOUIManager sharedInstance] removeLogView:self.homeLogPanel];
     [self.snowEffectView stopSnowing];
     [self.tetEffectView stopEffect];
 }
@@ -241,16 +235,23 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 {
     UIStackView *stackView = [[UIStackView alloc] init];
     [stackView setAxis:UILayoutConstraintAxisVertical];
-    [stackView setAlignment:UIStackViewAlignmentFill];
-    [stackView setDistribution:UIStackViewDistributionFill];
-    stackView.spacing = [DOGlobalAppearance isHomeButtonDevice] ? 12.0 : 16.0;
+    [stackView setAlignment:UIStackViewAlignmentTrailing];
+    [stackView setDistribution:UIStackViewDistributionEqualSpacing];
     [stackView setTranslatesAutoresizingMaskIntoConstraints:NO];
     [self.homeContainerView addSubview:stackView];
 
+    int statusBarHeight = fmax(15, [[UIApplication sharedApplication] keyWindow].safeAreaInsets.top - 20);
     UILayoutGuide *safeAreaGuide = self.view.safeAreaLayoutGuide;
+
+    // Exact original Dopamine proportions (no log box on Home).
+    NSLayoutConstraint *stackHeightConstraint = [stackView.heightAnchor constraintEqualToAnchor:self.view.heightAnchor multiplier:([DOGlobalAppearance isHomeButtonDevice] ? 0.78 : 0.73)];
+    stackHeightConstraint.priority = UILayoutPriorityDefaultHigh;
+
     [NSLayoutConstraint activateConstraints:@[
-        [stackView.topAnchor constraintEqualToAnchor:safeAreaGuide.topAnchor constant:60.0],
-        [stackView.bottomAnchor constraintLessThanOrEqualToAnchor:safeAreaGuide.bottomAnchor constant:-18.0],
+        [stackView.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:statusBarHeight],
+        [stackView.topAnchor constraintGreaterThanOrEqualToAnchor:safeAreaGuide.topAnchor constant:48],
+        [stackView.bottomAnchor constraintLessThanOrEqualToAnchor:safeAreaGuide.bottomAnchor constant:-12],
+        stackHeightConstraint,
     ]];
 
     if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad) {
@@ -265,75 +266,71 @@ static UIImage *DOMakeBrandWordmarkImage(void)
         ]];
     } else {
         [NSLayoutConstraint activateConstraints:@[
-            [stackView.leadingAnchor constraintEqualToAnchor:safeAreaGuide.leadingAnchor constant:22.0],
-            [stackView.trailingAnchor constraintEqualToAnchor:safeAreaGuide.trailingAnchor constant:-22.0],
+            [stackView.leadingAnchor constraintEqualToAnchor:safeAreaGuide.leadingAnchor constant:UI_PADDING],
+            [stackView.trailingAnchor constraintEqualToAnchor:safeAreaGuide.trailingAnchor constant:-UI_PADDING],
         ]];
     }
 
     DOEnvironmentManager *envManager = [DOEnvironmentManager sharedManager];
 
-    // Header: WeLoveJB + iOS 15.0 - 18.7.1 ONLY (Credits_Made_By line removed per user request)
+    // Header: floating WeLoveJB wordmark + iOS 15.0 - 18.7.1 (no box, no Credits_Made_By line).
     NSString *supportLine = envManager.isAboveMaxSupportedIOSVersion ? @"Unsupported iOS (> 18.7.1)" : envManager.versionSupportString;
     DOHeaderView *headerView = [[DOHeaderView alloc] initWithImage:DOMakeBrandWordmarkImage() subtitles:@[
         [DOGlobalAppearance mainSubtitleString:supportLine],
     ]];
     [stackView addArrangedSubview:headerView];
     self.headerView = headerView;
+    [NSLayoutConstraint activateConstraints:@[
+        [headerView.leadingAnchor constraintEqualToAnchor:stackView.leadingAnchor],
+        [headerView.trailingAnchor constraintEqualToAnchor:stackView.trailingAnchor],
+    ]];
     [DODesignSystem animateEntranceForView:headerView delay:0.0];
 
-    // Sleek rounded Liquid Glass live log panel directly on Home
-    NSString *themeKey = [[DOThemeManager sharedInstance] enabledTheme].key ?: @"default";
-    self.homeLogPanel = [[DOHomeLogPanelView alloc] initWithThemeKey:themeKey];
-    [[DOUIManager sharedInstance] addLogView:self.homeLogPanel];
-    [stackView addArrangedSubview:self.homeLogPanel];
-
-    NSLayoutConstraint *logHeight = [self.homeLogPanel.heightAnchor constraintEqualToConstant:([DOGlobalAppearance isHomeButtonDevice] ? 128.0 : 170.0)];
-    logHeight.priority = UILayoutPriorityDefaultHigh;
-    [NSLayoutConstraint activateConstraints:@[
-        logHeight,
-        [self.homeLogPanel.heightAnchor constraintGreaterThanOrEqualToConstant:104.0],
-    ]];
-    [DODesignSystem animateEntranceForView:self.homeLogPanel delay:0.05];
-
-    // Home quick actions (Remove Jailbreak, Restart Userspace, Restart SpringBoard)
+    // Soft frosted action menu matching Dopamine (Settings / Credits stay inside the 3-bar drawer).
     __weak typeof(self) weakSelf = self;
-    NSMutableArray<UIAction *> *menuActions = [NSMutableArray array];
-    [menuActions addObject:[UIAction actionWithTitle:DOLocalizedString(@"Menu_Restart_SpringBoard_Title")
-                                               image:[UIImage systemImageNamed:@"arrow.clockwise" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
-                                          identifier:@"respring"
-                                             handler:^(__kindof UIAction * _Nonnull action) {
-        [weakSelf fadeToBlack:^{
-            [[DOEnvironmentManager sharedManager] respring];
-        }];
-    }]];
-    [menuActions addObject:[UIAction actionWithTitle:DOLocalizedString(@"Menu_Reboot_Userspace_Title")
-                                               image:[UIImage systemImageNamed:@"arrow.clockwise.circle" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
-                                          identifier:@"reboot-userspace"
-                                             handler:^(__kindof UIAction * _Nonnull action) {
-        [weakSelf fadeToBlack:^{
-            [[DOEnvironmentManager sharedManager] rebootUserspace];
-        }];
-    }]];
-    [menuActions addObject:[UIAction actionWithTitle:DOLocalizedString(@"Button_Remove_Jailbreak")
-                                               image:[UIImage systemImageNamed:@"trash" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
-                                          identifier:@"remove-jailbreak"
-                                             handler:^(__kindof UIAction * _Nonnull action) {
-        [weakSelf confirmRemoveJailbreak];
-    }]];
+    NSMutableArray<UIAction *> *menuActions = [NSMutableArray arrayWithArray:@[
+        [UIAction actionWithTitle:DOLocalizedString(@"Menu_Restart_SpringBoard_Title")
+                            image:[UIImage systemImageNamed:@"arrow.clockwise" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
+                       identifier:@"respring"
+                          handler:^(__kindof UIAction * _Nonnull action) {
+            [weakSelf fadeToBlack:^{
+                [[DOEnvironmentManager sharedManager] respring];
+            }];
+        }],
+        [UIAction actionWithTitle:DOLocalizedString(@"Menu_Reboot_Userspace_Title")
+                            image:[UIImage systemImageNamed:@"arrow.clockwise.circle" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
+                       identifier:@"reboot-userspace"
+                          handler:^(__kindof UIAction * _Nonnull action) {
+            [weakSelf fadeToBlack:^{
+                [[DOEnvironmentManager sharedManager] rebootUserspace];
+            }];
+        }],
+        [UIAction actionWithTitle:DOLocalizedString(@"Button_Remove_Jailbreak")
+                            image:[UIImage systemImageNamed:@"trash" withConfiguration:[DOGlobalAppearance smallIconImageConfiguration]]
+                       identifier:@"remove-jailbreak"
+                          handler:^(__kindof UIAction * _Nonnull action) {
+            [weakSelf confirmRemoveJailbreak];
+        }],
+    ]];
 
     DOActionMenuView *actionView = [[DOActionMenuView alloc] initWithActions:menuActions delegate:self];
+    actionView.alpha = 0.88;
     [stackView addArrangedSubview:actionView];
     self.actionView = actionView;
-    [DODesignSystem animateEntranceForView:actionView delay:0.09];
+    [NSLayoutConstraint activateConstraints:@[
+        [actionView.leadingAnchor constraintEqualToAnchor:stackView.leadingAnchor],
+        [actionView.trailingAnchor constraintEqualToAnchor:stackView.trailingAnchor],
+    ]];
+    [DODesignSystem animateEntranceForView:actionView delay:0.06];
 
     UIView *buttonPlaceHolder = [[UIView alloc] init];
     [buttonPlaceHolder setTranslatesAutoresizingMaskIntoConstraints:NO];
     [stackView addArrangedSubview:buttonPlaceHolder];
     [NSLayoutConstraint activateConstraints:@[
-        [buttonPlaceHolder.heightAnchor constraintEqualToConstant:58.0],
+        [buttonPlaceHolder.heightAnchor constraintEqualToConstant:60],
     ]];
 
-    // Jailbreak Button
+    // Jailbreak button (expands smoothly upward beneath header into Dopamine-style mode picker).
     BOOL isJailbroken = [envManager isJailbroken] || [envManager isJailbrokenWithOtherJailbreak];
     BOOL isAboveMax = [envManager isAboveMaxSupportedIOSVersion];
     BOOL isSupported = [envManager isSupported];
@@ -364,11 +361,9 @@ static UIImage *DOMakeBrandWordmarkImage(void)
             return;
         }
 
-        [weakSelf presentJailbreakModePicker];
+        [weakSelf beginJailbreakFlow];
     }]];
-    // Anchor expanded log sheet directly below the Home rounded log panel so both log views show live output together.
-    self.jailbreakBtn.expandedTopReferenceView = self.homeLogPanel;
-    // Keep button tappable when iOS > 18.7.1 so the user receives the exact unsupported message.
+    self.jailbreakBtn.expandedTopReferenceView = headerView;
     self.jailbreakBtn.enabled = isAboveMax || (!isJailbroken && isSupported);
 
     [self.homeContainerView addSubview:self.jailbreakBtn];
@@ -378,7 +373,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
         [self.jailbreakBtn.heightAnchor constraintEqualToAnchor:buttonPlaceHolder.heightAnchor],
         [self.jailbreakBtn.centerYAnchor constraintEqualToAnchor:buttonPlaceHolder.centerYAnchor],
     ])];
-    [DODesignSystem animateEntranceForView:self.jailbreakBtn delay:0.13];
+    [DODesignSystem animateEntranceForView:self.jailbreakBtn delay:0.12];
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.1 * NSEC_PER_SEC), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         if ([[DOUIManager sharedInstance] environmentUpdateAvailable]) {
@@ -395,17 +390,17 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 {
     NSString *themeKey = [[DOThemeManager sharedInstance] enabledTheme].key ?: @"default";
 
-    // Top-left animated 3-bar hamburger button
+    // Soft translucent 3-bar hamburger button matching the new borderless glass style.
     self.drawerButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.drawerButton.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold];
     [self.drawerButton setImage:[UIImage systemImageNamed:@"line.3.horizontal" withConfiguration:cfg] forState:UIControlStateNormal];
-    self.drawerButton.tintColor = [UIColor whiteColor];
-    self.drawerButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
+    self.drawerButton.tintColor = [UIColor colorWithWhite:1.0 alpha:0.92];
+    self.drawerButton.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.28];
     self.drawerButton.layer.cornerRadius = 12.0;
     self.drawerButton.layer.cornerCurve = kCACornerCurveContinuous;
     self.drawerButton.layer.borderWidth = 0.5;
-    self.drawerButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
+    self.drawerButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
     self.drawerButton.accessibilityLabel = @"Menu";
     [self.drawerButton addTarget:self action:@selector(toggleDrawer) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.drawerButton];
@@ -414,10 +409,9 @@ static UIImage *DOMakeBrandWordmarkImage(void)
     edgePan.edges = UIRectEdgeLeft;
     [self.view addGestureRecognizer:edgePan];
 
-    // Dimmed backdrop when drawer is open
     self.drawerDimView = [[UIView alloc] init];
     self.drawerDimView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.drawerDimView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.45];
+    self.drawerDimView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.42];
     self.drawerDimView.alpha = 0.0;
     self.drawerDimView.hidden = YES;
     UITapGestureRecognizer *dismissTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(closeDrawer)];
@@ -432,6 +426,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
     self.drawerPanel.translatesAutoresizingMaskIntoConstraints = NO;
     self.drawerPanel.layer.cornerRadius = 26.0;
     self.drawerPanel.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMaxXMaxYCorner;
+    self.drawerPanel.layer.borderWidth = 0.0;
     self.drawerPanel.clipsToBounds = YES;
     UISwipeGestureRecognizer *panelSwipeLeft = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(closeDrawer)];
     panelSwipeLeft.direction = UISwipeGestureRecognizerDirectionLeft;
@@ -527,6 +522,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 }
 
 - (void)toggleDrawer {
+    if (self.jailbreakStarted) return;
     if (self.drawerOpen) [self closeDrawer];
     else [self openDrawer];
 }
@@ -559,21 +555,31 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 
 - (void)drawerTabTapped:(UIButton *)sender {
     DOMainTab tab = (DOMainTab)sender.tag;
-    [self selectTab:tab];
     [self closeDrawer];
+    [self selectTab:tab];
 }
 
 - (void)updateDrawerTabHighlight {
     for (UIButton *btn in self.drawerTabButtons) {
         BOOL selected = ((DOMainTab)btn.tag == self.currentTab);
-        btn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:selected ? 0.22 : 0.04];
+        btn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:selected ? 0.18 : 0.04];
     }
 }
 
 - (void)selectTab:(DOMainTab)tab {
-    if (self.currentTab == tab && (tab == DOMainTabHome || self.activeChildVC != nil)) {
+    // Push PSListController-based screens (Settings, Credits) onto DONavigationController
+    // just like Dopamine — avoids child-VC layout/table crashes and gives the modal scale transition.
+    if (tab == DOMainTabSettings) {
+        if (self.navigationController.topViewController != self) return;
+        [self.navigationController pushViewController:[[DOSettingsController alloc] init] animated:YES];
         return;
     }
+    if (tab == DOMainTabCredits) {
+        if (self.navigationController.topViewController != self) return;
+        [self.navigationController pushViewController:[[DOCreditsViewController alloc] init] animated:YES];
+        return;
+    }
+
     self.currentTab = tab;
     [self updateDrawerTabHighlight];
 
@@ -584,49 +590,28 @@ static UIImage *DOMakeBrandWordmarkImage(void)
         return;
     }
 
-    UIViewController *targetVC = nil;
-    if (tab == DOMainTabSettings) {
-        if (!self.settingsVC) self.settingsVC = [[DOSettingsController alloc] init];
-        targetVC = self.settingsVC;
-    } else if (tab == DOMainTabInstallIPA) {
-        if (!self.ipaInstallerVC) self.ipaInstallerVC = [[DOIPAInstallerViewController alloc] init];
-        targetVC = self.ipaInstallerVC;
-    } else if (tab == DOMainTabCredits) {
-        if (!self.creditsVC) self.creditsVC = [[DOCreditsViewController alloc] init];
-        targetVC = self.creditsVC;
-    }
-
-    if (self.activeChildVC && self.activeChildVC != targetVC) {
-        [self.activeChildVC willMoveToParentViewController:nil];
-        [self.activeChildVC.view removeFromSuperview];
-        [self.activeChildVC removeFromParentViewController];
-    }
-
-    self.homeContainerView.hidden = YES;
-    self.tabContentView.hidden = NO;
-
-    if (targetVC && self.activeChildVC != targetVC) {
-        [self addChildViewController:targetVC];
-        targetVC.view.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.tabContentView addSubview:targetVC.view];
-        CGFloat topInset = (tab == DOMainTabInstallIPA) ? 0.0 : 54.0;
-        [NSLayoutConstraint activateConstraints:@[
-            [targetVC.view.leadingAnchor constraintEqualToAnchor:self.tabContentView.leadingAnchor],
-            [targetVC.view.trailingAnchor constraintEqualToAnchor:self.tabContentView.trailingAnchor],
-            [targetVC.view.topAnchor constraintEqualToAnchor:self.tabContentView.safeAreaLayoutGuide.topAnchor constant:topInset],
-            [targetVC.view.bottomAnchor constraintEqualToAnchor:self.tabContentView.bottomAnchor],
-        ]];
-        [targetVC didMoveToParentViewController:self];
-        self.activeChildVC = targetVC;
-    }
-
     if (tab == DOMainTabInstallIPA) {
+        if (!self.ipaInstallerVC) {
+            self.ipaInstallerVC = [[DOIPAInstallerViewController alloc] init];
+            [self addChildViewController:self.ipaInstallerVC];
+            self.ipaInstallerVC.view.translatesAutoresizingMaskIntoConstraints = NO;
+            [self.tabContentView addSubview:self.ipaInstallerVC.view];
+            [NSLayoutConstraint activateConstraints:@[
+                [self.ipaInstallerVC.view.leadingAnchor constraintEqualToAnchor:self.tabContentView.leadingAnchor],
+                [self.ipaInstallerVC.view.trailingAnchor constraintEqualToAnchor:self.tabContentView.trailingAnchor],
+                [self.ipaInstallerVC.view.topAnchor constraintEqualToAnchor:self.tabContentView.topAnchor],
+                [self.ipaInstallerVC.view.bottomAnchor constraintEqualToAnchor:self.tabContentView.bottomAnchor],
+            ]];
+            [self.ipaInstallerVC didMoveToParentViewController:self];
+        }
+        self.homeContainerView.hidden = YES;
+        self.tabContentView.hidden = NO;
         [self.ipaInstallerVC reloadInstalledApps];
+        [self.view bringSubviewToFront:self.drawerButton];
     }
-    [self.view bringSubviewToFront:self.drawerButton];
 }
 
-#pragma mark - Mode Picker & Jailbreak Flow
+#pragma mark - Jailbreak Flow (exact Dopamine animation)
 
 - (void)showUnsupportedAboveMaxAlert {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:DOLocalizedString(@"Unsupported")
@@ -634,93 +619,6 @@ static UIImage *DOMakeBrandWordmarkImage(void)
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:DOLocalizedString(@"Button_Close") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)presentJailbreakModePicker {
-    if (self.modePickerOverlay) return;
-
-    UIView *overlay = [[UIView alloc] init];
-    overlay.translatesAutoresizingMaskIntoConstraints = NO;
-    overlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.62];
-    overlay.alpha = 0.0;
-    [self.view addSubview:overlay];
-
-    NSString *themeKey = [[DOThemeManager sharedInstance] enabledTheme].key ?: @"default";
-    DOLiquidGlassView *card = [[DOLiquidGlassView alloc] initWithFrame:CGRectZero theme:themeKey style:DOLiquidGlassStyleCard];
-    card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.clipsToBounds = YES;
-    [overlay addSubview:card];
-
-    __weak typeof(self) weakSelf = self;
-    DOJailbreakModePickerView *picker = [[DOJailbreakModePickerView alloc] initWithCallback:^(DOJailbreakMode mode) {
-        [weakSelf dismissModePickerWithCompletion:^{
-            // Transient selection: NEVER saved to preferences.
-            [DOEnvironmentManager sharedManager].selectedJailbreakMode = mode;
-            [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"Selected mode: %@", mode == DOJailbreakModeRootless ? @"Rootless" : @"RootHide"] debug:NO];
-            [weakSelf beginJailbreakFlow];
-        }];
-    }];
-    picker.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:picker];
-
-    UIButton *cancelBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    cancelBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [cancelBtn setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
-    cancelBtn.tintColor = [UIColor colorWithWhite:1.0 alpha:0.75];
-    [cancelBtn addTarget:self action:@selector(cancelModePicker) forControlEvents:UIControlEventTouchUpInside];
-    [card addSubview:cancelBtn];
-
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [overlay.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [overlay.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [overlay.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [overlay.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-
-        [card.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
-        [card.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor],
-        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:20.0],
-        [card.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-20.0],
-        [card.widthAnchor constraintEqualToConstant:350.0],
-        [card.heightAnchor constraintEqualToConstant:430.0],
-
-        [picker.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
-        [picker.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
-        [picker.topAnchor constraintEqualToAnchor:card.topAnchor],
-        [picker.bottomAnchor constraintEqualToAnchor:card.bottomAnchor],
-
-        [cancelBtn.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
-        [cancelBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0],
-        [cancelBtn.widthAnchor constraintEqualToConstant:32.0],
-        [cancelBtn.heightAnchor constraintEqualToConstant:32.0],
-    ]];
-
-    self.modePickerOverlay = overlay;
-    self.modePickerView = picker;
-
-    [DODesignSystem animateWithSpringDuration:0.3 animations:^{
-        overlay.alpha = 1.0;
-    } completion:nil];
-}
-
-- (void)cancelModePicker {
-    [self dismissModePickerWithCompletion:nil];
-}
-
-- (void)dismissModePickerWithCompletion:(void (^)(void))completion {
-    UIView *overlay = self.modePickerOverlay;
-    self.modePickerOverlay = nil;
-    self.modePickerView = nil;
-    if (!overlay) {
-        if (completion) completion();
-        return;
-    }
-    [UIView animateWithDuration:0.2 animations:^{
-        overlay.alpha = 0.0;
-    } completion:^(BOOL finished) {
-        [overlay removeFromSuperview];
-        if (completion) completion();
-    }];
 }
 
 - (NSString *)jailbreakButtonTitle
@@ -744,6 +642,8 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
+    self.currentTab = self.tabContentView.hidden ? DOMainTabHome : DOMainTabInstallIPA;
+    [self updateDrawerTabHighlight];
     [self.jailbreakBtn.button setTitle:[self jailbreakButtonTitle] forState:UIControlStateNormal];
     [self updateThemeEffects];
 }
@@ -751,12 +651,15 @@ static UIImage *DOMakeBrandWordmarkImage(void)
 - (void)beginJailbreakFlow
 {
     self.jailbreakStarted = YES;
+    self.drawerButton.hidden = YES;
 
     [self.actionView hide];
     [self.jailbreakBtn expandButton:self.jailbreakButtonConstraints];
 
     self.updateButton.userInteractionEnabled = NO;
-    [DODesignSystem animateWithSpringDuration:0.5 animations:^{
+    DOHeaderView *headerView = self.headerView;
+    [DODesignSystem animateWithSpringDuration:0.75 animations:^{
+        [headerView setTransform:CGAffineTransformMakeTranslation(0, -25)];
         self.updateButton.alpha = 0;
     } completion:nil];
 
@@ -864,6 +767,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
             return;
         }
 
+        // Wait until the user selects RootHide / Rootless and taps Continue in the expanded sheet.
         [self.jailbreakBtn lockMutex];
         dispatch_async(dispatch_get_main_queue(), ^{
             self.hideHomeIndicator = YES;
@@ -927,7 +831,7 @@ static UIImage *DOMakeBrandWordmarkImage(void)
         [self.updateButton.heightAnchor constraintEqualToConstant:UI_MIN_TOUCH_TARGET],
         [self.updateButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.homeContainerView.safeAreaLayoutGuide.leadingAnchor constant:20],
         [self.updateButton.trailingAnchor constraintLessThanOrEqualToAnchor:self.homeContainerView.safeAreaLayoutGuide.trailingAnchor constant:-20],
-        [self.updateButton.bottomAnchor constraintEqualToAnchor:self.jailbreakBtn.topAnchor constant:-10],
+        [self.updateButton.bottomAnchor constraintEqualToAnchor:self.jailbreakBtn.topAnchor constant:([DOGlobalAppearance isHomeButtonDevice] ? -10 : -20)],
     ]];
 
     [self.updateButton setTransform:CGAffineTransformMakeTranslation(0, 25)];

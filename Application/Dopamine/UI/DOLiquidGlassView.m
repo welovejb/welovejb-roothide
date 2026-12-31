@@ -63,6 +63,12 @@
 }
 
 - (void)setupMetalGlassView {
+    // Native WindowServer-composited UIVisualEffectView delivers silky 60/120 FPS
+    // frosted glass without thick shader rim artifacts or CPU drawHierarchy stalls.
+    // LiquidGlassKit remains available when explicitly opted in via preference.
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"WLJBEnableMetalGlass"]) {
+        return;
+    }
     if (_style == DOLiquidGlassStyleBackground || _metalGlassView) {
         return;
     }
@@ -166,19 +172,14 @@
     [self setupBlurEffect];
 
     BOOL usingMetalGlass = NO;
-    if (_style != DOLiquidGlassStyleBackground) {
-        if (!_metalGlassView) {
-            [self setupMetalGlassView];
-        }
-        if (_metalGlassView) {
-            usingMetalGlass = YES;
-            _metalGlassView.hidden = NO;
-            SEL configSel = @selector(configureWithCornerRadius:tintColor:refractionEnabled:);
-            if ([_metalGlassView respondsToSelector:configSel]) {
-                UIColor *tint = [DODesignSystem glassTintColorForThemeKey:themeKey];
-                void (*configFunc)(id, SEL, CGFloat, UIColor *, BOOL) = (void (*)(id, SEL, CGFloat, UIColor *, BOOL))[_metalGlassView methodForSelector:configSel];
-                configFunc(_metalGlassView, configSel, radius, tint, _refractionEnabled);
-            }
+    if (_style != DOLiquidGlassStyleBackground && _metalGlassView) {
+        usingMetalGlass = YES;
+        _metalGlassView.hidden = NO;
+        SEL configSel = @selector(configureWithCornerRadius:tintColor:refractionEnabled:);
+        if ([_metalGlassView respondsToSelector:configSel]) {
+            UIColor *tint = [DODesignSystem glassTintColorForThemeKey:themeKey];
+            void (*configFunc)(id, SEL, CGFloat, UIColor *, BOOL) = (void (*)(id, SEL, CGFloat, UIColor *, BOOL))[_metalGlassView methodForSelector:configSel];
+            configFunc(_metalGlassView, configSel, radius, tint, _refractionEnabled);
         }
     } else if (_metalGlassView) {
         _metalGlassView.hidden = YES;
@@ -190,15 +191,16 @@
     _tintView.layer.cornerCurve = kCACornerCurveContinuous;
     _tintView.layer.masksToBounds = YES;
 
-    _glowView.hidden = (_style == DOLiquidGlassStyleBackground);
+    // Disable inner 1pt border so cards have a clean, borderless Dopamine-style frosted look.
+    _glowView.hidden = YES;
     _glowView.layer.cornerRadius = MAX(radius - 1.0, 0.0);
     _glowView.layer.cornerCurve = kCACornerCurveContinuous;
-    _glowView.layer.borderWidth = (_style == DOLiquidGlassStyleBackground) ? 0.0 : 1.0;
+    _glowView.layer.borderWidth = 0.0;
     _glowView.layer.borderColor = [DODesignSystem glassGlowColorForThemeKey:themeKey].CGColor;
 
-    // When LiquidGlassKit's Metal shader is active, let the shader render the refracted backdrop directly.
+    // Native frosted blur (subtle translucent dim so text stays crisp over bright wallpapers).
     _blurView.hidden = usingMetalGlass;
-    _blurView.alpha = (_style == DOLiquidGlassStyleBackground) ? 0.62 : 0.72;
+    _blurView.alpha = (_style == DOLiquidGlassStyleBackground) ? 0.55 : 0.88;
     _blurView.layer.cornerRadius = radius;
     _blurView.layer.cornerCurve = kCACornerCurveContinuous;
     _blurView.layer.masksToBounds = YES;
@@ -211,9 +213,9 @@
     UIColor *reflectionColor = [DODesignSystem accentColorForThemeKey:themeKey];
     _reflectionLayer.locations = @[@0.0, @0.45, @1.0];
     _reflectionLayer.colors = @[
-        (id)[reflectionColor colorWithAlphaComponent:0.18].CGColor,
-        (id)[reflectionColor colorWithAlphaComponent:0.01].CGColor,
-        (id)[reflectionColor colorWithAlphaComponent:0.07].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.06].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.00].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.03].CGColor,
     ];
 
     [self setNeedsLayout];

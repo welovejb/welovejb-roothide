@@ -33,7 +33,7 @@
             glassView.layer.shadowOpacity = 0.0;
             [self insertSubview:glassView atIndex:0];
         } else {
-            self.backgroundColor = [DOThemeManager menuColorWithAlpha:1.0];
+            self.backgroundColor = [DOThemeManager menuColorWithAlpha:0.85];
             self.layer.cornerRadius = 14;
             self.layer.masksToBounds = YES;
             self.layer.cornerCurve = kCACornerCurveContinuous;

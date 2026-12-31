@@ -77,7 +77,7 @@
     if (bottomSeparator)
     {
         _separator = [[UIView alloc] init];
-        _separator.backgroundColor = [UIColor colorWithWhite:0.6 alpha:0.3];
+        _separator.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
         _separator.translatesAutoresizingMaskIntoConstraints = NO;
         _separator.layer.cornerRadius = 0.5;
         _separator.layer.masksToBounds = YES;
