@@ -27,6 +27,9 @@ build/Build/Products/Debug-iphoneos/Dopamine.app: FORCE
 	xcodebuild -scheme Dopamine -derivedDataPath build -destination 'generic/platform=iOS' CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
 endif
 	touch build/Build/Products/Debug-iphoneos/Dopamine.app/Dopamine.roothide
+	cp -a ../Packages/libkrw-provider/libkrw-dopamine.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
+	cp -a ../Packages/libroot/libroot.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
+	cp -a ../Packages/basebin-link/basebin-link.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
 	cp -a Dopamine/Resources/*.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
 	cp -a ../Packages/welovejbutil/welovejbutil-roothide.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
 	cp -a ../Packages/welovejbutil/welovejbutil-rootless.deb build/Build/Products/Debug-iphoneos/Dopamine.app/

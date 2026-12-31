@@ -356,7 +356,10 @@ workflows:
             "$APP_DIR/zebra-rootless.deb" \
             "$APP_DIR/libkrw-dopamine-rootless.deb" \
             "$APP_DIR/libroot-rootless.deb" \
-            "$APP_DIR/basebin-link-rootless.deb"; do
+            "$APP_DIR/basebin-link-rootless.deb" \
+            "$APP_DIR/libkrw-dopamine.deb" \
+            "$APP_DIR/libroot.deb" \
+            "$APP_DIR/basebin-link.deb"; do
             if [ ! -s "$required" ]; then
               echo "ERROR: Missing or empty bundled asset: $required"
               exit 1
