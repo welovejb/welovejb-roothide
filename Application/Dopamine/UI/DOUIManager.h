@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
     DOPreferenceManager *_preferenceManager;
     NSDictionary *_fallbackLocalizations;
     NSLock *_logLock;
+    NSHashTable<NSObject<DOLogViewProtocol> *> *_logViews;
 }
 
 @property (nonatomic, readonly) NSString *bootlogoPath;
@@ -26,6 +27,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)sharedInstance;
 
 - (BOOL)isDebug;
+- (BOOL)shouldAutoInstallWeLoveJBUtil;
+- (void)addLogView:(NSObject<DOLogViewProtocol> *)logView;
+- (void)removeLogView:(NSObject<DOLogViewProtocol> *)logView;
+- (NSString *)sanitizeLogMessage:(NSString *)log;
 - (void)sendLog:(NSString*)log debug:(BOOL)debug update:(BOOL)update;
 - (void)sendLog:(NSString*)log debug:(BOOL)debug;
 - (void)completeJailbreak;

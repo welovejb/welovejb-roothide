@@ -1,0 +1,9 @@
+Package: com.welovejb.util
+Name: WeLoveJBUtil
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Description: WeLoveJB companion utility (package managers, IPA/TIPA installer without CoreTrust, quick actions).
+Maintainer: WeLoveJB
+Author: ngthnhhoa36 / WeLoveJB
+Section: Utilities
+Priority: optional

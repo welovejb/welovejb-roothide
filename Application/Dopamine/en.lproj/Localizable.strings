@@ -160,3 +160,26 @@
 // Accessibility
 "Button_Back" = "Back";
 "Hint_Jailbreak_Button" = "Starts the jailbreak";
+
+// Drawer & Tabs
+"Tab_Home" = "Home";
+"Tab_Settings" = "Settings";
+"Tab_Install_IPA" = "Install IPA";
+"Tab_Credits" = "Credits";
+"Section_Auto_Install" = "Auto Install";
+"Auto_Install_Footer" = "Selected apps are installed automatically on first bootstrap. WeLoveJBUtil is enabled by default.";
+"Status_Title_Select_Jailbreak_Mode" = "Select Jailbreak Mode";
+"Select_Jailbreak_Mode_Message" = "Choose one mode for this session. This choice is never saved so you can switch anytime after removing jailbreak.";
+"Mode_RootHide_Title" = "RootHide";
+"Mode_RootHide_Subtitle" = "Randomized jbroot (iphoneos-arm64e)";
+"Mode_Rootless_Title" = "Rootless";
+"Mode_Rootless_Subtitle" = "Standard /var/jb (iphoneos-arm64)";
+"Live_Logs_Title" = "Live Logs";
+"Live_Logs_Empty" = "Ready. Tap Jailbreak to begin.";
+"IPA_Installer_Title" = "Install IPA / TIPA";
+"IPA_Installer_Subtitle" = "Jailbreak installer (ldid ad-hoc signing + uicache, no CoreTrust required).";
+"IPA_Installer_Pick_Button" = "Choose IPA / TIPA File";
+"IPA_Installer_Installed_Header" = "Installed Jailbreak Apps";
+"IPA_Installer_Not_Jailbroken" = "Please jailbreak first to install IPA/TIPA packages into the jailbreak environment.";
+"IOS_Above_Max_Unsupported_Message" = "chúng tôi không hỗ trợ ios 26 trở lên.Nếu muốn, bạn hãy sử dụng app Dopamine chính thức hoặc Dopamine Roothide";
+"Partial_Bootstrap_Recovery_Notice" = "Note: Bootstrap apps (Sileo/RootHide/WeLoveJBUtil) may already be registered on the Home Screen. Run UICache or Remove Jailbreak if they crash.";

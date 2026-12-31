@@ -46,6 +46,13 @@ extern NSString * const DOAutoThemeSelectionKey;
 // Returns DOAutoThemeSelectionKey while automatic selection is active, otherwise the stored theme key.
 - (NSString *)themeSelectionKey;
 
+// Syncs active theme metadata so companion apps (e.g. WeLoveJBUtil) mirror the active icon.
+- (void)syncThemeToSharedStorage;
+
+// Immediately applies the alternate app icon for the given theme (nil for primary/default)
+// and invokes completion on the main queue once iOS finishes updating the icon.
+- (void)applyAppIconForTheme:(DOTheme *)theme completion:(void (^ _Nullable)(NSError * _Nullable error))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

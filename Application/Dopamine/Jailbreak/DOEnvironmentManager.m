@@ -32,6 +32,10 @@
 int reboot3(uint64_t flags, ...);
 CFPropertyListRef MGCopyAnswer(CFStringRef);
 extern char **environ;
+extern NSString *find_jbroot(bool force);
+extern uint64_t jbrand_current(void);
+
+NSString * const DOUnsupportedIOSAboveMaxMessage = @"chúng tôi không hỗ trợ ios 26 trở lên.Nếu muốn, bạn hãy sử dụng app Dopamine chính thức hoặc Dopamine Roothide";
 
 @implementation DOEnvironmentManager
 
@@ -50,15 +54,41 @@ extern char **environ;
     self = [super init];
     if (self) {
         _bootstrapNeedsMigration = NO;
+        _selectedJailbreakMode = DOJailbreakModeRootHide;
+        _activeJailbreakMode = DOJailbreakModeRootHide;
         _bootstrapper = [[DOBootstrapper alloc] init];
         if ([self isJailbroken]) {
             gSystemInfo.jailbreakInfo.rootPath = strdup(jbclient_get_jbroot() ?: "");
+            gWeLoveJBRootlessMode = (_activeJailbreakMode == DOJailbreakModeRootless);
         }
         else if ([self isInstalledThroughTrollStore]) {
             [self locateJailbreakRoot];
         }
     }
     return self;
+}
+
+- (void)setSelectedJailbreakMode:(DOJailbreakMode)selectedJailbreakMode
+{
+    _selectedJailbreakMode = selectedJailbreakMode;
+    if (![self isJailbroken]) {
+        gWeLoveJBRootlessMode = (selectedJailbreakMode == DOJailbreakModeRootless);
+    }
+}
+
+- (NSString *)activeJailbreakModeDisplayName
+{
+    DOJailbreakMode mode = [self isJailbroken] ? _activeJailbreakMode : _selectedJailbreakMode;
+    return (mode == DOJailbreakModeRootless) ? @"Rootless" : @"RootHide";
+}
+
+- (BOOL)isAboveMaxSupportedIOSVersion
+{
+    NSOperatingSystemVersion version = [NSProcessInfo processInfo].operatingSystemVersion;
+    if (version.majorVersion > 18) return YES;
+    if (version.majorVersion == 18 && version.minorVersion > 7) return YES;
+    if (version.majorVersion == 18 && version.minorVersion == 7 && version.patchVersion > 1) return YES;
+    return NO;
 }
 
 - (NSString *)nightlyHash
@@ -97,42 +127,46 @@ extern char **environ;
     return [[self privatePrebootPath] stringByAppendingPathComponent:bootManifestString];
 }
 
-/*
-- (void)locateJailbreakRoot
+- (void)locateJailbreakRootRootHide
+{
+    if (gSystemInfo.jailbreakInfo.rootPath) {
+        free(gSystemInfo.jailbreakInfo.rootPath);
+        gSystemInfo.jailbreakInfo.rootPath = NULL;
+    }
+
+    NSString *jbrootPath = find_jbroot(1);
+    if (jbrootPath) {
+        gSystemInfo.jailbreakInfo.rootPath = strdup(jbrootPath.fileSystemRepresentation);
+        gSystemInfo.jailbreakInfo.jbrand = jbrand_current();
+    }
+}
+
+- (void)locateJailbreakRootRootless
 {
     if (!gSystemInfo.jailbreakInfo.rootPath) {
         NSString *activePrebootPath = [self activePrebootPath];
-        
-        NSString *randomizedJailbreakPath;
-        
-        // First attempt at finding jailbreak root, look for Dopamine 2.x path
+
+        NSString *randomizedJailbreakPath = nil;
+
         for (NSString *subItem in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:activePrebootPath error:nil]) {
             if (subItem.length == 15 && [subItem hasPrefix:@"dopamine-"]) {
                 randomizedJailbreakPath = [activePrebootPath stringByAppendingPathComponent:subItem];
                 break;
             }
         }
-        
+
         if (!randomizedJailbreakPath) {
-            // Second attempt at finding jailbreak root, look for Dopamine 1.x path, but as other jailbreaks use it too, make sure it is Dopamine
-            // Some other jailbreaks also commit the sin of creating .installed_dopamine, for these we try to filter them out by checking for their installed_ file
-            // If we find this and are sure it's from Dopamine 1.x, rename it so all Dopamine 2.x users will have the same path
             for (NSString *subItem in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:activePrebootPath error:nil]) {
                 if (subItem.length == 9 && [subItem hasPrefix:@"jb-"]) {
                     NSString *candidateLegacyPath = [activePrebootPath stringByAppendingPathComponent:subItem];
-                    
                     BOOL installedDopamine = [[NSFileManager defaultManager] fileExistsAtPath:[candidateLegacyPath stringByAppendingPathComponent:@"procursus/.installed_dopamine"]];
-                    
                     if (installedDopamine) {
-                        // Hopefully all other jailbreaks that use jb-<UUID>?
-                        // These checks exist because of dumb users (and jailbreak developers) creating .installed_dopamine on jailbreaks that are NOT dopamine...
                         BOOL installedNekoJB = [[NSFileManager defaultManager] fileExistsAtPath:[candidateLegacyPath stringByAppendingPathComponent:@"procursus/.installed_nekojb"]];
-                        BOOL installedDefinitelyNotAGoodName = [[NSFileManager defaultManager] fileExistsAtPath:[candidateLegacyPath stringByAppendingPathComponent:@"procursus/.xia0o0o0o_jb_installed"]];
+                        BOOL installedOther = [[NSFileManager defaultManager] fileExistsAtPath:[candidateLegacyPath stringByAppendingPathComponent:@"procursus/.xia0o0o0o_jb_installed"]];
                         BOOL installedPalera1n = [[NSFileManager defaultManager] fileExistsAtPath:[candidateLegacyPath stringByAppendingPathComponent:@"procursus/.palecursus_strapped"]];
-                        if (installedNekoJB || installedPalera1n || installedDefinitelyNotAGoodName) {
+                        if (installedNekoJB || installedPalera1n || installedOther) {
                             continue;
                         }
-                        
                         randomizedJailbreakPath = candidateLegacyPath;
                         _bootstrapNeedsMigration = YES;
                         break;
@@ -140,80 +174,83 @@ extern char **environ;
                 }
             }
         }
-        
+
         if (randomizedJailbreakPath) {
             NSString *jailbreakRootPath = [randomizedJailbreakPath stringByAppendingPathComponent:@"procursus"];
             if ([[NSFileManager defaultManager] fileExistsAtPath:jailbreakRootPath]) {
-                // This attribute serves as the primary source of what the root path is
-                // Anything else in the jailbreak will get it from here
                 gSystemInfo.jailbreakInfo.rootPath = strdup(jailbreakRootPath.fileSystemRepresentation);
             }
         }
     }
 }
 
+- (void)locateJailbreakRoot
+{
+    if ([self isJailbroken]) {
+        if (_activeJailbreakMode == DOJailbreakModeRootless) {
+            [self locateJailbreakRootRootless];
+        } else {
+            [self locateJailbreakRootRootHide];
+        }
+        return;
+    }
+
+    if (_selectedJailbreakMode == DOJailbreakModeRootless) {
+        if (gSystemInfo.jailbreakInfo.rootPath) {
+            free(gSystemInfo.jailbreakInfo.rootPath);
+            gSystemInfo.jailbreakInfo.rootPath = NULL;
+        }
+        [self locateJailbreakRootRootless];
+    } else {
+        [self locateJailbreakRootRootHide];
+    }
+}
+
 - (NSError *)ensureJailbreakRootExists
 {
+    if (_selectedJailbreakMode == DOJailbreakModeRootHide) {
+        return nil;
+    }
+
     NSError *error = nil;
-
-    [self locateJailbreakRoot];
-
-    // DOPACLEAN logic to move a corrupted dopamine directory to a different path to at least make jailbreaking work again
-    // if (gSystemInfo.jailbreakInfo.rootPath) {
-    //     NSString *randomizedJailbreakPath = [NSString stringWithUTF8String:gSystemInfo.jailbreakInfo.rootPath].stringByDeletingLastPathComponent;
-    //     NSString *characterSet = @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    //     NSUInteger stringLen = 6;
-    //     NSMutableString *randomString = [NSMutableString stringWithCapacity:stringLen];
-    //     for (NSUInteger i = 0; i < stringLen; i++) {
-    //         NSUInteger randomIndex = arc4random_uniform((uint32_t)[characterSet length]);
-    //         unichar randomCharacter = [characterSet characterAtIndex:randomIndex];
-    //         [randomString appendFormat:@"%C", randomCharacter];
-    //     }
-        
-    //     NSString *activePrebootPath = [self activePrebootPath];
-    //     NSString *orphanedName = [NSString stringWithFormat:@"orphaned-%@", randomString];
-    //     NSString *orphanedPath = [activePrebootPath stringByAppendingPathComponent:orphanedName];
-    //     [[NSFileManager defaultManager] moveItemAtPath:randomizedJailbreakPath toPath:orphanedPath error:nil];
-    // }
-
-    // return [NSError errorWithDomain:@"Cleaned" code:1 userInfo:nil];
+    if (gSystemInfo.jailbreakInfo.rootPath) {
+        free(gSystemInfo.jailbreakInfo.rootPath);
+        gSystemInfo.jailbreakInfo.rootPath = NULL;
+    }
+    [self locateJailbreakRootRootless];
 
     if (!gSystemInfo.jailbreakInfo.rootPath || _bootstrapNeedsMigration) {
-        [_bootstrapper ensurePrivatePrebootIsWritable];
+        NSError *writableErr = [_bootstrapper ensurePrivatePrebootIsWritable];
+        if (writableErr) return writableErr;
 
         NSString *activePrebootPath = [self activePrebootPath];
-
         NSString *characterSet = @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        NSUInteger stringLen = 6;
-        NSMutableString *randomString = [NSMutableString stringWithCapacity:stringLen];
-        for (NSUInteger i = 0; i < stringLen; i++) {
-            NSUInteger randomIndex = arc4random_uniform((uint32_t)[characterSet length]);
-            unichar randomCharacter = [characterSet characterAtIndex:randomIndex];
-            [randomString appendFormat:@"%C", randomCharacter];
+        NSMutableString *randomString = [NSMutableString stringWithCapacity:6];
+        for (NSUInteger i = 0; i < 6; i++) {
+            [randomString appendFormat:@"%C", [characterSet characterAtIndex:arc4random_uniform((uint32_t)characterSet.length)]];
         }
-        
+
         NSString *randomJailbreakFolderName = [NSString stringWithFormat:@"dopamine-%@", randomString];
         NSString *randomizedJailbreakPath = [activePrebootPath stringByAppendingPathComponent:randomJailbreakFolderName];
         NSString *jailbreakRootPath = [randomizedJailbreakPath stringByAppendingPathComponent:@"procursus"];
-        
+
         if (_bootstrapNeedsMigration) {
             NSString *oldRandomizedJailbreakPath = [[NSString stringWithUTF8String:gSystemInfo.jailbreakInfo.rootPath] stringByDeletingLastPathComponent];
             [[NSFileManager defaultManager] moveItemAtPath:oldRandomizedJailbreakPath toPath:randomizedJailbreakPath error:&error];
-        }
-        else {
+            _bootstrapNeedsMigration = NO;
+        } else {
             if (![[NSFileManager defaultManager] fileExistsAtPath:jailbreakRootPath]) {
                 [[NSFileManager defaultManager] createDirectoryAtPath:jailbreakRootPath withIntermediateDirectories:YES attributes:nil error:&error];
             }
         }
-        
+
         if (!error) {
             gSystemInfo.jailbreakInfo.rootPath = strdup(jailbreakRootPath.UTF8String);
         }
     }
-    
+
     return error;
 }
-*/
 
 - (BOOL)isArm64e
 {
@@ -251,7 +288,7 @@ extern char **environ;
     
     if ([self isArm64e]) {
         if (cpuFamily == CPUFAMILY_ARM_VORTEX_TEMPEST || cpuFamily == CPUFAMILY_ARM_LIGHTNING_THUNDER) {
-            return @"iOS 15.0 - 18.7.1, 26.0 - 26.0.1 (A12/A13, PPL)";
+            return @"iOS 15.0 - 18.7.1 (A12/A13, PPL)";
         }
         else if (![self isSPTM]) {
             return @"iOS 15.0 - 17.3.1 (PPL)";
@@ -291,19 +328,27 @@ extern char **environ;
 
 - (BOOL)isJailbroken
 {
-/************** roothide specific ***********/
-    if(!jbclient_roothide_jailbroken())
-        return NO;
-/************** roothide specific ********/
+    if (jbclient_roothide_jailbroken()) {
+        _activeJailbreakMode = DOJailbreakModeRootHide;
+        [self updateJailbreakState];
+        return _isJailbroken;
+    }
 
     [self updateJailbreakState];
+    if (_isJailbroken) {
+        _activeJailbreakMode = DOJailbreakModeRootless;
+    }
     return _isJailbroken;
 }
 
 - (void)setJailbroken:(BOOL)jailbroken withVersion:(NSString *)version
 {
     _isJailbroken = jailbroken;
-    if (_isJailbroken) _jailbrokenVersion = version;
+    if (_isJailbroken) {
+        _jailbrokenVersion = version;
+        _activeJailbreakMode = _selectedJailbreakMode;
+        gWeLoveJBRootlessMode = (_activeJailbreakMode == DOJailbreakModeRootless);
+    }
 }
 
 - (BOOL)isJailbrokenWithOtherJailbreak
@@ -344,7 +389,22 @@ extern char **environ;
 
 - (BOOL)isBootstrapped
 {
-    return (BOOL)jbinfo(rootPath);
+    if ([self isJailbroken]) {
+        return (BOOL)jbinfo(rootPath);
+    }
+    if (jbinfo(rootPath)) {
+        return YES;
+    }
+    if (find_jbroot(1) != nil) {
+        return YES;
+    }
+    NSString *activePrebootPath = [self activePrebootPath];
+    for (NSString *subItem in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:activePrebootPath error:nil]) {
+        if ((subItem.length == 15 && [subItem hasPrefix:@"dopamine-"]) || (subItem.length == 9 && [subItem hasPrefix:@"jb-"])) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 - (void)runUnsandboxed:(void (^)(void))unsandboxBlock
@@ -524,13 +584,17 @@ extern char **environ;
 
 - (NSError*)updateEnvironment
 {
-    NSString *newBasebinTarPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"basebin.tar"];
+    NSString *tarName = (_activeJailbreakMode == DOJailbreakModeRootless) ? @"basebin-rootless.tar" : @"basebin.tar";
+    NSString *newBasebinTarPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:tarName];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:newBasebinTarPath]) {
+        newBasebinTarPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"basebin.tar"];
+    }
     int result = jbclient_platform_stage_jailbreak_update(newBasebinTarPath.fileSystemRepresentation);
     if (result == 0) {
         [self rebootUserspace];
         return nil;
     }
-    return [NSError errorWithDomain:@"Dopamine" code:result userInfo:nil];
+    return [NSError errorWithDomain:@"WeLoveJB" code:result userInfo:nil];
 }
 
 - (void)updateJailbreakFromTIPA:(NSString *)tipaPath
@@ -555,9 +619,9 @@ extern char **environ;
                 else {
                     [[NSData data] writeToFile:safeModePath atomically:YES];
                 }
-/*************************** roothide specific *******************/
-                setBasebinDependency(enabled);
-/*************************** roothide specific *******************/
+                if (self.activeJailbreakMode == DOJailbreakModeRootHide) {
+                    setBasebinDependency(enabled);
+                }
             }];
         }];
     }
@@ -631,7 +695,6 @@ extern char **environ;
     }
 }
 
-/*
 - (BOOL)isFakelibMounted
 {
     struct statfs fsb;
@@ -655,6 +718,7 @@ extern char **environ;
     return [self spawnJbctlAsRootWithArgs:@[@"internal", @"protection", arg]];
 }
 
+/*
 - (BOOL)isJailbreakHidden
 {
     return ![[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb"];
@@ -798,6 +862,9 @@ extern char **environ;
 
 - (BOOL)isSupported
 {
+    if ([self isAboveMaxSupportedIOSVersion]) {
+        return NO;
+    }
     //cpu_subtype_t cpuFamily = 0;
     //size_t cpuFamilySize = sizeof(cpuFamily);
     //sysctlbyname("hw.cpufamily", &cpuFamily, &cpuFamilySize, NULL, 0);
@@ -843,16 +910,26 @@ extern char **environ;
 {
     __block NSError *errOut;
     dispatch_semaphore_t sema = dispatch_semaphore_create(0);
-    [_bootstrapper prepareBootstrapWithCompletion:^(NSError *error) {
-        errOut = error;
-        dispatch_semaphore_signal(sema);
-    }];
+    if (_selectedJailbreakMode == DOJailbreakModeRootless) {
+        [_bootstrapper prepareBootstrapRootlessWithCompletion:^(NSError *error) {
+            errOut = error;
+            dispatch_semaphore_signal(sema);
+        }];
+    } else {
+        [_bootstrapper prepareBootstrapWithCompletion:^(NSError *error) {
+            errOut = error;
+            dispatch_semaphore_signal(sema);
+        }];
+    }
     dispatch_semaphore_wait(sema, DISPATCH_TIME_FOREVER);
     return errOut;
 }
 
 - (NSError *)finalizeBootstrap
 {
+    if (_selectedJailbreakMode == DOJailbreakModeRootless) {
+        return [_bootstrapper finalizeBootstrapRootless];
+    }
     return [_bootstrapper finalizeBootstrap];
 }
 

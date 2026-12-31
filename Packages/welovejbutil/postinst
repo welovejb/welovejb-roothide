@@ -1,0 +1,13 @@
+#!/bin/sh
+if [ -d /Applications/WeLoveJBUtil.app ]; then
+    chown 0:0 /Applications/WeLoveJBUtil.app/welovejbutil-helper 2>/dev/null || true
+    chmod 4755 /Applications/WeLoveJBUtil.app/welovejbutil-helper 2>/dev/null || true
+    chmod 0755 /Applications/WeLoveJBUtil.app/WeLoveJBUtil 2>/dev/null || true
+    /usr/bin/uicache -p /Applications/WeLoveJBUtil.app 2>/dev/null || /usr/bin/uicache -a 2>/dev/null || true
+elif [ -d /var/jb/Applications/WeLoveJBUtil.app ]; then
+    chown 0:0 /var/jb/Applications/WeLoveJBUtil.app/welovejbutil-helper 2>/dev/null || true
+    chmod 4755 /var/jb/Applications/WeLoveJBUtil.app/welovejbutil-helper 2>/dev/null || true
+    chmod 0755 /var/jb/Applications/WeLoveJBUtil.app/WeLoveJBUtil 2>/dev/null || true
+    /var/jb/usr/bin/uicache -p /var/jb/Applications/WeLoveJBUtil.app 2>/dev/null || /var/jb/usr/bin/uicache -a 2>/dev/null || true
+fi
+exit 0

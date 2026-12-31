@@ -13,12 +13,23 @@ endif
 all:
 	@$(MAKE) -C BaseBin
 	@$(MAKE) -C Packages
+	@ln -sfn ../../BaseBin/ChOma Rootless/BaseBin/ChOma
+	@ln -sfn ../../BaseBin/XPF Rootless/BaseBin/XPF
+	@ln -sfn ../../BaseBin/opainject Rootless/BaseBin/opainject
+	@mkdir -p Rootless/BaseBin/_external/modules
+	@ln -sfn ../../../../BaseBin/_external/modules/litehook Rootless/BaseBin/_external/modules/litehook
+	@chmod +x Rootless/BaseBin/tar
+	@$(MAKE) -C Rootless/BaseBin
+	@$(MAKE) -C Rootless/Packages
 	@$(MAKE) -C Application
 # 	@$(MAKE) -C Standalone
 
 clean:
 	@$(MAKE) -C BaseBin clean
 	@$(MAKE) -C Packages clean
+	@rm -f Rootless/BaseBin/ChOma Rootless/BaseBin/XPF Rootless/BaseBin/opainject Rootless/BaseBin/_external/modules/litehook
+	@rm -rf Rootless/BaseBin/.build Rootless/BaseBin/.include Rootless/BaseBin/basebin.tar Rootless/BaseBin/basebin.tc
+	@$(MAKE) -C Rootless/Packages clean
 	@$(MAKE) -C Application clean
 # 	@$(MAKE) -C Standalone clean
 

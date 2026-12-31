@@ -30,6 +30,7 @@
 @property (nonatomic, strong) PSSpecifier *reduceMotionInfoSpecifier;
 @property (nonatomic, strong) PSSpecifier *currentSeasonInfoSpecifier;
 @property (nonatomic, strong) PSSpecifier *nextTransitionInfoSpecifier;
+@property (nonatomic, assign) BOOL isApplyingThemeChange;
 
 @end
 
@@ -65,25 +66,38 @@
 - (void)viewWillAppear:(BOOL)arg1
 {
     [super viewWillAppear:arg1];
-    if (![_lastKnownTheme isEqualToString:[[DOThemeManager sharedInstance] enabledTheme].key])
+    DOTheme *activeTheme = [[DOThemeManager sharedInstance] enabledTheme];
+    if (!self.isApplyingThemeChange && ![_lastKnownTheme isEqualToString:activeTheme.key])
     {
-        [DOSceneDelegate relaunch];
-        NSString *icon = [[DOThemeManager sharedInstance] enabledTheme].icon;
-        [[UIApplication sharedApplication] setAlternateIconName:icon completionHandler:^(NSError * _Nullable error) {
-            if (error)
-                NSLog(@"Error changing app icon: %@", error);
-        }];
-
-        if ([DOEnvironmentManager sharedManager].isJailbroken) {
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                [[DOEnvironmentManager sharedManager] updateBootLogo];
-            });
-        }
+        [self applyActiveThemeAndRelaunch:activeTheme];
     }
 
     if (_specifiers) {
+        [self refreshInfoSpecifiers];
         [self reloadSpecifiers];
     }
+}
+
+- (void)applyActiveThemeAndRelaunch:(DOTheme *)activeTheme
+{
+    if (!activeTheme || self.isApplyingThemeChange) {
+        return;
+    }
+    self.isApplyingThemeChange = YES;
+    _lastKnownTheme = activeTheme.key;
+    [[DOThemeManager sharedInstance] syncThemeToSharedStorage];
+
+    if ([DOEnvironmentManager sharedManager].isJailbroken) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            [[DOEnvironmentManager sharedManager] updateBootLogo];
+        });
+    }
+
+    __weak typeof(self) weakSelf = self;
+    [[DOThemeManager sharedInstance] applyAppIconForTheme:activeTheme completion:^(NSError * _Nullable error) {
+        weakSelf.isApplyingThemeChange = NO;
+        [DOSceneDelegate relaunch];
+    }];
 }
 
 - (NSArray *)availableKernelExploitIdentifiers
@@ -318,6 +332,27 @@
                 [removeJailbreakSwitchSpecifier setProperty:@"removeJailbreakEnabled" forKey:@"key"];
                 [specifiers addObject:removeJailbreakSwitchSpecifier];
             }
+
+            PSSpecifier *autoInstallGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
+            autoInstallGroupSpecifier.name = DOLocalizedString(@"Section_Auto_Install");
+            [autoInstallGroupSpecifier setProperty:DOLocalizedString(@"Auto_Install_Footer") forKey:@"footerText"];
+            [specifiers addObject:autoInstallGroupSpecifier];
+
+            PSSpecifier *autoSileoSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Sileo" target:self set:@selector(setPackageManagerSwitchValue:specifier:) get:@selector(readPackageManagerSwitchValue:) detail:nil cell:PSSwitchCell edit:nil];
+            [autoSileoSpecifier setProperty:@YES forKey:@"enabled"];
+            [autoSileoSpecifier setProperty:@"org.coolstar.SileoStore" forKey:@"pkgManagerKey"];
+            [specifiers addObject:autoSileoSpecifier];
+
+            PSSpecifier *autoZebraSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Zebra" target:self set:@selector(setPackageManagerSwitchValue:specifier:) get:@selector(readPackageManagerSwitchValue:) detail:nil cell:PSSwitchCell edit:nil];
+            [autoZebraSpecifier setProperty:@YES forKey:@"enabled"];
+            [autoZebraSpecifier setProperty:@"xyz.willy.Zebra" forKey:@"pkgManagerKey"];
+            [specifiers addObject:autoZebraSpecifier];
+
+            PSSpecifier *autoUtilSpecifier = [PSSpecifier preferenceSpecifierNamed:@"WeLoveJBUtil" target:self set:@selector(setAutoInstallWeLoveJBUtil:specifier:) get:@selector(readAutoInstallWeLoveJBUtil:) detail:nil cell:PSSwitchCell edit:nil];
+            [autoUtilSpecifier setProperty:@YES forKey:@"enabled"];
+            [autoUtilSpecifier setProperty:@"autoInstallWeLoveJBUtil" forKey:@"key"];
+            [autoUtilSpecifier setProperty:@YES forKey:@"default"];
+            [specifiers addObject:autoUtilSpecifier];
 
             if (envManager.isBootstrapped) {
                 PSSpecifier *actionsGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
@@ -581,7 +616,38 @@
 {
     if ([value isKindOfClass:[NSString class]]) {
         [[DOThemeManager sharedInstance] selectThemeKey:value];
+        DOTheme *activeTheme = [[DOThemeManager sharedInstance] enabledTheme];
+        if (![_lastKnownTheme isEqualToString:activeTheme.key]) {
+            [self applyActiveThemeAndRelaunch:activeTheme];
+        } else {
+            [[DOThemeManager sharedInstance] syncThemeToSharedStorage];
+        }
     }
+}
+
+- (id)readPackageManagerSwitchValue:(PSSpecifier *)specifier
+{
+    NSString *pkgKey = [specifier propertyForKey:@"pkgManagerKey"];
+    NSArray *enabledKeys = [[DOUIManager sharedInstance] enabledPackageManagerKeys];
+    return @([enabledKeys containsObject:pkgKey]);
+}
+
+- (void)setPackageManagerSwitchValue:(id)value specifier:(PSSpecifier *)specifier
+{
+    NSString *pkgKey = [specifier propertyForKey:@"pkgManagerKey"];
+    if (pkgKey.length > 0) {
+        [[DOUIManager sharedInstance] setPackageManager:pkgKey enabled:[value boolValue]];
+    }
+}
+
+- (id)readAutoInstallWeLoveJBUtil:(PSSpecifier *)specifier
+{
+    return @([[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"autoInstallWeLoveJBUtil" fallback:YES]);
+}
+
+- (void)setAutoInstallWeLoveJBUtil:(id)value specifier:(PSSpecifier *)specifier
+{
+    [[DOPreferenceManager sharedManager] setPreferenceValue:@([value boolValue]) forKey:@"autoInstallWeLoveJBUtil"];
 }
 
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier
@@ -967,7 +1033,7 @@
 - (id)readDyldPatchEnabled:(PSSpecifier *)specifier
 {
     DOEnvironmentManager *envManager = [DOEnvironmentManager sharedManager];
-    if (envManager.isJailbroken) {
+    if (envManager.isJailbroken && envManager.activeJailbreakMode == DOJailbreakModeRootHide) {
         return @(jbclient_dyld_patch_enabled());
     }
     return [self readPreferenceValue:specifier];
@@ -981,8 +1047,7 @@
     
     void (^confirmAction)(void) = ^{
         
-        if (!envManager.isJailbroken) {
-            
+        if (!envManager.isJailbroken || envManager.activeJailbreakMode != DOJailbreakModeRootHide) {
             [self setPreferenceValue:value specifier:specifier];
             return;
         }

@@ -8,6 +8,10 @@
 #import "DOThemeManager.h"
 #import "DOPreferenceManager.h"
 #import "TetChecker.h"
+#import "DOEnvironmentManager.h"
+#import <libjailbreak/util.h>
+#import <sys/stat.h>
+#import <unistd.h>
 
 NSString * const DOAutoThemeSelectionKey = @"auto";
 
@@ -122,6 +126,7 @@ static NSString * const DOManualThemePreferenceKey = @"manualThemeSelection";
     if (!key || [key isEqualToString:DOAutoThemeSelectionKey]) {
         [self setManualThemeSelection:NO];
         [self updateThemeAutomatically];
+        [self syncThemeToSharedStorage];
         return;
     }
 
@@ -131,6 +136,80 @@ static NSString * const DOManualThemePreferenceKey = @"manualThemeSelection";
 
     [[DOPreferenceManager sharedManager] setPreferenceValue:key forKey:DOThemePreferenceKey];
     [self setManualThemeSelection:YES];
+    [self syncThemeToSharedStorage];
+}
+
+- (void)syncThemeToSharedStorage
+{
+    NSString *themeKey = [[DOPreferenceManager sharedManager] preferenceValueForKey:DOThemePreferenceKey] ?: @"default";
+    DOTheme *theme = [self getThemeForKey:themeKey] ?: self.themes.firstObject;
+    NSDictionary *payload = @{
+        @"themeKey": theme.key ?: @"default",
+        @"selectionKey": [self themeSelectionKey] ?: DOAutoThemeSelectionKey,
+        @"icon": theme.icon ?: @"",
+        @"updatedAt": @([[NSDate date] timeIntervalSince1970]),
+    };
+
+    NSString *localPath = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/com.welovejb.theme.plist"];
+    [payload writeToFile:localPath atomically:YES];
+
+    DOEnvironmentManager *env = [DOEnvironmentManager sharedManager];
+    if (env.isJailbroken) {
+        NSString *sharedPath = JBROOT_PATH(@"/var/mobile/Library/Preferences/com.welovejb.theme.plist");
+        if (sharedPath.length > 0) {
+            [env runAsRoot:^{
+                [env runUnsandboxed:^{
+                    NSString *dir = [sharedPath stringByDeletingLastPathComponent];
+                    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:@{
+                        NSFilePosixPermissions: @(0755),
+                        NSFileOwnerAccountID: @(501),
+                        NSFileGroupOwnerAccountID: @(501),
+                    } error:nil];
+                    [payload writeToFile:sharedPath atomically:YES];
+                    chown(sharedPath.fileSystemRepresentation, 501, 501);
+                    chmod(sharedPath.fileSystemRepresentation, 0644);
+                }];
+            }];
+        }
+    }
+}
+
+- (void)applyAppIconForTheme:(DOTheme *)theme completion:(void (^ _Nullable)(NSError * _Nullable error))completion
+{
+    void (^runOnMain)(void) = ^{
+        UIApplication *app = [UIApplication sharedApplication];
+        if (!app.supportsAlternateIcons) {
+            if (completion) completion(nil);
+            return;
+        }
+
+        NSString *targetIcon = theme.icon;
+        if (targetIcon.length == 0 || [theme.key isEqualToString:@"default"]) {
+            targetIcon = nil;
+        }
+
+        NSString *currentIcon = app.alternateIconName;
+        BOOL matches = (currentIcon == nil && targetIcon == nil) || (currentIcon != nil && targetIcon != nil && [currentIcon isEqualToString:targetIcon]);
+        if (matches) {
+            if (completion) completion(nil);
+            return;
+        }
+
+        [app setAlternateIconName:targetIcon completionHandler:^(NSError * _Nullable error) {
+            if (error) {
+                NSLog(@"WeLoveJB: Error changing app icon to %@: %@", targetIcon ?: @"default", error);
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(error);
+            });
+        }];
+    };
+
+    if ([NSThread isMainThread]) {
+        runOnMain();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), runOnMain);
+    }
 }
 
 + (NSString *)automaticThemeKeyForDate:(NSDate *)date
@@ -194,6 +273,7 @@ static NSString * const DOManualThemePreferenceKey = @"manualThemeSelection";
     NSString *currentTheme = [[DOPreferenceManager sharedManager] preferenceValueForKey:DOThemePreferenceKey];
     if (![currentTheme isEqualToString:newThemeKey]) {
         [[DOPreferenceManager sharedManager] setPreferenceValue:newThemeKey forKey:DOThemePreferenceKey];
+        [self syncThemeToSharedStorage];
     }
 }
 

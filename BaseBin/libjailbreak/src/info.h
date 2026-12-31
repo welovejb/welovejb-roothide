@@ -390,6 +390,7 @@ struct system_info {
 };
 
 extern struct system_info gSystemInfo;
+extern bool gWeLoveJBRootlessMode;
 
 #define KERNEL_CONSTANTS_ITERATE(ctx, iterator) \
 	iterator(ctx, kernelConstant.slide); \

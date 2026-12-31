@@ -9,6 +9,7 @@
 #import "DOBootstrapper+zstd.h"
 #import "DOEnvironmentManager.h"
 #import "DOUIManager.h"
+#import "DOThemeManager.h"
 #import <libjailbreak/info.h>
 #import <libjailbreak/util.h>
 #import <libjailbreak/jbclient_xpc.h>
@@ -18,12 +19,20 @@
 #import "NSString+Version.h"
 
 #define LIBKRW_DOPAMINE_BUNDLED_VERSION @"2.0.3"
+#define LIBKRW_DOPAMINE_ROOTLESS_BUNDLED_VERSION @"2.0.4"
 #define LIBROOT_DOPAMINE_BUNDLED_VERSION @"1.0.1"
 #define BASEBIN_LINK_BUNDLED_VERSION @"1.0.0"
 #define LAUNCHCTL_BUNDLED_VERSION @"1:1.2.0"
 
 static NSDictionary *gBundledPackages = @{
     @"libkrw0-dopamine" : LIBKRW_DOPAMINE_BUNDLED_VERSION,
+    @"libroot-dopamine" : LIBROOT_DOPAMINE_BUNDLED_VERSION,
+    @"dopamine-basebin-link" : BASEBIN_LINK_BUNDLED_VERSION,
+    @"launchctl" : LAUNCHCTL_BUNDLED_VERSION,
+};
+
+static NSDictionary *gBundledPackagesRootless = @{
+    @"libkrw0-dopamine" : LIBKRW_DOPAMINE_ROOTLESS_BUNDLED_VERSION,
     @"libroot-dopamine" : LIBROOT_DOPAMINE_BUNDLED_VERSION,
     @"dopamine-basebin-link" : BASEBIN_LINK_BUNDLED_VERSION,
     @"launchctl" : LAUNCHCTL_BUNDLED_VERSION,
@@ -102,7 +111,6 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
     return error;
 }
 
-#if 0
 - (BOOL)isPrivatePrebootMountedWritable
 {
     struct statfs ppStfs;
@@ -143,13 +151,6 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
 
 - (void)fixupPathPermissions
 {
-    // Ensure the following paths are owned by root:wheel and have permissions of 755:
-    // /private
-    // /private/preboot
-    // /private/preboot/UUID
-    // /private/preboot/UUID/dopamine-<UUID>
-    // /private/preboot/UUID/dopamine-<UUID>/procursus
-
     NSString *tmpPath = JBROOT_PATH(@"/");
     while (![tmpPath isEqualToString:@"/"]) {
         struct stat s;
@@ -163,7 +164,6 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
         tmpPath = [tmpPath stringByDeletingLastPathComponent];
     }
 }
-#endif
 
 - (void)patchBasebinDaemonPlist:(NSString *)plistPath
 {
@@ -192,8 +192,7 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
     }
 }
 
-#if 0
-- (NSString *)bootstrapVersion
+- (NSString *)bootstrapVersionRootless
 {
     uint64_t cfver = (((uint64_t)kCFCoreFoundationVersionNumber / 100) * 100);
     if (cfver >= 2000) {
@@ -204,51 +203,33 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
 
 - (NSURL *)bootstrapURL
 {
-    return [NSURL URLWithString:[NSString stringWithFormat:@"https://apt.procurs.us/bootstraps/%@/bootstrap-ssh-iphoneos-arm64.tar.zst", [self bootstrapVersion]]];
+    return [NSURL URLWithString:[NSString stringWithFormat:@"https://apt.procurs.us/bootstraps/%@/bootstrap-ssh-iphoneos-arm64.tar.zst", [self bootstrapVersionRootless]]];
 }
 
-/*- (void)downloadBootstrapWithCompletion:(void (^)(NSString *path, NSError *error))completion
+- (void)extractBootstrapRootless:(NSString *)path withCompletion:(void (^)(NSError *))completion
 {
-    NSURL *bootstrapURL = [self bootstrapURL];
-    if (!bootstrapURL) {
-        completion(nil, [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedToGetURL userInfo:@{NSLocalizedDescriptionKey : @"Failed to obtain bootstrap URL"}]);
-        return;
+    NSString *bootstrapTar = [@"/var/tmp" stringByAppendingPathComponent:@"bootstrap_rootless.tar"];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:bootstrapTar]) {
+        [[NSFileManager defaultManager] removeItemAtPath:bootstrapTar error:nil];
     }
-    
-    _downloadCompletionBlock = ^(NSURL * _Nullable location, NSError * _Nullable error) {
-        NSError *ourError;
-        if (error) {
-            ourError = [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedToDownload userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to download bootstrap: %@", error.localizedDescription]}];
-        }
-        completion(location.path, ourError);
-    };
-    
-    _bootstrapDownloadTask = [_urlSession downloadTaskWithURL:bootstrapURL];
-    [_bootstrapDownloadTask resume];
-}*/
-
-- (void)extractBootstrap:(NSString *)path withCompletion:(void (^)(NSError *))completion
-{
-    NSString *bootstrapTar = [@"/var/tmp" stringByAppendingPathComponent:@"bootstrap.tar"];
     NSError *decompressionError = [self decompressZstd:path toTar:bootstrapTar];
     if (decompressionError) {
         completion(decompressionError);
         return;
     }
-    
+
     decompressionError = [self extractTar:bootstrapTar toPath:@"/"];
     if (decompressionError) {
         completion(decompressionError);
         return;
     }
-    
+
     [[NSData data] writeToFile:JBROOT_PATH(@"/.installed_dopamine") atomically:YES];
     completion(nil);
 }
 
 - (NSError *)updateVarJbSymlink
 {
-    // Remove /var/jb as it might be wrong
     NSError *error;
     if (![self deleteSymlinkAtPath:@"/var/jb" error:&error]) {
         if ([[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb"]) {
@@ -261,77 +242,42 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
         }
     }
 
-    return [self createSymlinkAtPath:@"/var/jb" toPath:JBROOT_PATH(@"/") createIntermediateDirectories:YES];;
+    return [self createSymlinkAtPath:@"/var/jb" toPath:JBROOT_PATH(@"/") createIntermediateDirectories:YES];
 }
 
-- (void)prepareBootstrapWithCompletion:(void (^)(NSError *))completion
+- (void)prepareBootstrapRootlessWithCompletion:(void (^)(NSError *))completion
 {
-    [[DOUIManager sharedInstance] sendLog:@"Updating BaseBin" debug:NO];
+    [[DOUIManager sharedInstance] sendLog:@"Updating BaseBin (Rootless)" debug:NO];
 
-    // Ensure /private/preboot is mounted writable (Not writable by default on iOS <=15)
     NSError *error = [self ensurePrivatePrebootIsWritable];
     if (error) {
         completion(error);
         return;
     }
-    
+
     [self fixupPathPermissions];
-    
-    // Clean up xinaA15 v1 leftovers if desired
+
     if (![[NSFileManager defaultManager] fileExistsAtPath:@"/var/.keep_symlinks"]) {
         NSArray *xinaLeftoverSymlinks = @[
-            @"/var/alternatives",
-            @"/var/ap",
-            @"/var/apt",
-            @"/var/bin",
-            @"/var/bzip2",
-            @"/var/cache",
-            @"/var/dpkg",
-            @"/var/etc",
-            @"/var/gzip",
-            @"/var/lib",
-            @"/var/Lib",
-            @"/var/libexec",
-            @"/var/Library",
-            @"/var/LIY",
-            @"/var/Liy",
-            @"/var/local",
-            @"/var/newuser",
-            @"/var/profile",
-            @"/var/sbin",
-            @"/var/suid_profile",
-            @"/var/sh",
-            @"/var/sy",
-            @"/var/share",
-            @"/var/ssh",
-            @"/var/sudo_logsrvd.conf",
-            @"/var/suid_profile",
-            @"/var/sy",
-            @"/var/usr",
-            @"/var/zlogin",
-            @"/var/zlogout",
-            @"/var/zprofile",
-            @"/var/zshenv",
-            @"/var/zshrc",
-            @"/var/log/dpkg",
-            @"/var/log/apt",
+            @"/var/alternatives", @"/var/ap", @"/var/apt", @"/var/bin", @"/var/bzip2",
+            @"/var/cache", @"/var/dpkg", @"/var/etc", @"/var/gzip", @"/var/lib",
+            @"/var/Lib", @"/var/libexec", @"/var/Library", @"/var/LIY", @"/var/Liy",
+            @"/var/local", @"/var/newuser", @"/var/profile", @"/var/sbin", @"/var/suid_profile",
+            @"/var/sh", @"/var/sy", @"/var/share", @"/var/ssh", @"/var/sudo_logsrvd.conf",
+            @"/var/usr", @"/var/zlogin", @"/var/zlogout", @"/var/zprofile", @"/var/zshenv",
+            @"/var/zshrc", @"/var/log/dpkg", @"/var/log/apt",
         ];
-        NSArray *xinaLeftoverFiles = @[
-            @"/var/lib",
-            @"/var/master.passwd"
-        ];
-        
+        NSArray *xinaLeftoverFiles = @[@"/var/lib", @"/var/master.passwd"];
         for (NSString *xinaLeftoverSymlink in xinaLeftoverSymlinks) {
             [self deleteSymlinkAtPath:xinaLeftoverSymlink error:nil];
         }
-        
         for (NSString *xinaLeftoverFile in xinaLeftoverFiles) {
             if ([[NSFileManager defaultManager] fileExistsAtPath:xinaLeftoverFile]) {
                 [[NSFileManager defaultManager] removeItemAtPath:xinaLeftoverFile error:nil];
             }
         }
     }
-    
+
     NSString *basebinPath = JBROOT_PATH(@"/basebin");
     NSString *installedPath = JBROOT_PATH(@"/.installed_dopamine");
     error = [self updateVarJbSymlink];
@@ -339,82 +285,69 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
         completion(error);
         return;
     }
-    
+
     if ([[NSFileManager defaultManager] fileExistsAtPath:basebinPath]) {
         if (![[NSFileManager defaultManager] removeItemAtPath:basebinPath error:&error]) {
             BOOL recovered = NO;
-
             NSString *corruptedFilePath = JBROOT_PATH(@"/basebin/gen/dyld.old");
             if ([[NSFileManager defaultManager] fileExistsAtPath:corruptedFilePath]) {
                 if (![[NSFileManager defaultManager] removeItemAtPath:corruptedFilePath error:nil]) {
-                    // Try to recover from file system corruption
-                    // In Dopamine 3.0 - 3.0.6 there was an OOB kwritebuf in jbupdate that could cause a panic
-                    // This would sometimes leave /var/jb/basebin/gen/dyld.old behind in a corrupted state
-                    // We cannot delete this file unfortunately, but we can move it
-
                     NSString *activePrebootPath = [[DOEnvironmentManager sharedManager] activePrebootPath];
-
                     NSString *characterSet = @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-                    NSUInteger stringLen = 6;
-                    NSMutableString *randomString = [NSMutableString stringWithCapacity:stringLen];
-                    for (NSUInteger i = 0; i < stringLen; i++) {
-                        NSUInteger randomIndex = arc4random_uniform((uint32_t)[characterSet length]);
-                        unichar randomCharacter = [characterSet characterAtIndex:randomIndex];
-                        [randomString appendFormat:@"%C", randomCharacter];
+                    NSMutableString *randomString = [NSMutableString stringWithCapacity:6];
+                    for (NSUInteger i = 0; i < 6; i++) {
+                        [randomString appendFormat:@"%C", [characterSet characterAtIndex:arc4random_uniform((uint32_t)characterSet.length)]];
                     }
-
-                    NSString *orphanedName = [NSString stringWithFormat:@"orphaned-%@", randomString];
-                    NSString *orphanedPath = [activePrebootPath stringByAppendingPathComponent:orphanedName];
+                    NSString *orphanedPath = [activePrebootPath stringByAppendingPathComponent:[NSString stringWithFormat:@"orphaned-%@", randomString]];
                     [[NSFileManager defaultManager] moveItemAtPath:corruptedFilePath toPath:orphanedPath error:nil];
-
                     if ([[NSFileManager defaultManager] removeItemAtPath:basebinPath error:&error]) {
-                        // If now that the file is moved, we can remove the basebin dir, consider the issue solved
                         recovered = YES;
                         error = nil;
                     }
                 }
             }
-
             if (!recovered) {
                 completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed deleting existing basebin file with error: %@", error.localizedDescription]}]);
                 return;
             }
         }
     }
-    error = [self extractTar:[[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"basebin.tar"] toPath:JBROOT_PATH(@"/")];
+
+    NSString *basebinTar = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"basebin-rootless.tar"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:basebinTar]) {
+        completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : @"Rootless basebin-rootless.tar is missing from WeLoveJB.app."}]);
+        return;
+    }
+    error = [self extractTar:basebinTar toPath:JBROOT_PATH(@"/")];
     if (error) {
         completion(error);
         return;
     }
     [self patchBasebinDaemonPlists];
-    
-    void (^bootstrapFinishedCompletion)(NSError *) = ^(NSError *error){
-        if (error) {
-            completion(error);
+
+    void (^bootstrapFinishedCompletion)(NSError *) = ^(NSError *err) {
+        if (err) {
+            completion(err);
             return;
         }
-        
         NSString *defaultSources = @"Types: deb\n"
             @"URIs: https://repo.chariz.com/\n"
             @"Suites: ./\n"
-            @"Components:\n"
-            @"\n"
+            @"Components:\n\n"
             @"Types: deb\n"
             @"URIs: https://havoc.app/\n"
             @"Suites: ./\n"
-            @"Components:\n"
-            @"\n"
+            @"Components:\n\n"
             @"Types: deb\n"
             @"URIs: http://apt.thebigboss.org/repofiles/cydia/\n"
             @"Suites: stable\n"
-            @"Components: main\n"
-            @"\n"
+            @"Components: main\n\n"
             @"Types: deb\n"
             @"URIs: https://ellekit.space/\n"
             @"Suites: ./\n"
             @"Components:\n";
         [defaultSources writeToFile:JBROOT_PATH(@"/etc/apt/sources.list.d/default.sources") atomically:NO encoding:NSUTF8StringEncoding error:nil];
-        
+
         NSString *mobilePreferencesPath = JBROOT_PATH(@"/var/mobile/Library/Preferences");
         if (![[NSFileManager defaultManager] fileExistsAtPath:mobilePreferencesPath]) {
             NSDictionary<NSFileAttributeKey, id> *attributes = @{
@@ -424,54 +357,28 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
             };
             [[NSFileManager defaultManager] createDirectoryAtPath:mobilePreferencesPath withIntermediateDirectories:YES attributes:attributes error:nil];
         }
-        
         JBFixMobilePermissions();
-
         completion(nil);
     };
-    
-    
+
     BOOL needsBootstrap = ![[NSFileManager defaultManager] fileExistsAtPath:installedPath];
     if (needsBootstrap) {
-        // First, wipe any existing content that's not basebin
         for (NSURL *subItemURL in [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[NSURL fileURLWithPath:JBROOT_PATH(@"/")] includingPropertiesForKeys:nil options:0 error:nil]) {
             if (![subItemURL.lastPathComponent isEqualToString:@"basebin"]) {
                 [[NSFileManager defaultManager] removeItemAtURL:subItemURL error:nil];
             }
         }
-        
-        /*void (^bootstrapDownloadCompletion)(NSString *, NSError *) = ^(NSString *path, NSError *error) {
-            if (error) {
-                completion(error);
-                return;
-            }
-            [self extractBootstrap:path withCompletion:bootstrapFinishedCompletion];
-        };*/
-        
-        [[DOUIManager sharedInstance] sendLog:@"Extracting Bootstrap" debug:NO];
-
-        NSString *bootstrapZstdPath = [NSString stringWithFormat:@"%@/bootstrap_%@.tar.zst", [NSBundle mainBundle].bundlePath, [self bootstrapVersion]];
-        [self extractBootstrap:bootstrapZstdPath withCompletion:bootstrapFinishedCompletion];
-
-        /*NSString *documentsCandidate = @"/var/mobile/Documents/bootstrap.tar.zstd";
-        NSString *bundleCandidate = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"bootstrap.tar.zstd"];
-        // Check if the user provided a bootstrap
-        if ([[NSFileManager defaultManager] fileExistsAtPath:documentsCandidate]) {
-            bootstrapDownloadCompletion(documentsCandidate, nil);
+        [[DOUIManager sharedInstance] sendLog:@"Extracting Rootless Bootstrap" debug:NO];
+        NSString *bootstrapZstdPath = [NSString stringWithFormat:@"%@/bootstrap_rootless_%@.tar.zst", [NSBundle mainBundle].bundlePath, [self bootstrapVersionRootless]];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:bootstrapZstdPath]) {
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Missing rootless bootstrap archive: %@", bootstrapZstdPath.lastPathComponent]}]);
+            return;
         }
-        else if ([[NSFileManager defaultManager] fileExistsAtPath:bundleCandidate]) {
-            bootstrapDownloadCompletion(bundleCandidate, nil);
-        }
-        else {
-            [[DOUIManager sharedInstance] sendLog:@"Downloading Bootstrap" debug:NO];
-            [self downloadBootstrapWithCompletion:bootstrapDownloadCompletion];
-        }*/
-    }
-    else {
+        [self extractBootstrapRootless:bootstrapZstdPath withCompletion:bootstrapFinishedCompletion];
+    } else {
         bootstrapFinishedCompletion(nil);
     }
 }
-#endif
 
 - (int)installPackage:(NSString *)packagePath
 {
@@ -512,15 +419,129 @@ NSString *const bootstrapErrorDomain = @"BootstrapErrorDomain";
 
 - (NSError *)installPackageManagers
 {
+    DOEnvironmentManager *env = [DOEnvironmentManager sharedManager];
+    BOOL isRootless = env.isJailbroken ? (env.activeJailbreakMode == DOJailbreakModeRootless) : (env.selectedJailbreakMode == DOJailbreakModeRootless);
+
     NSArray *enabledPackageManagers = [[DOUIManager sharedInstance] enabledPackageManagers];
     for (NSDictionary *packageManagerDict in enabledPackageManagers) {
-        NSString *path = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:packageManagerDict[@"Package"]];
+        NSString *pkgFile = packageManagerDict[@"Package"];
+        if (isRootless && [pkgFile hasSuffix:@".deb"]) {
+            NSString *rootlessCandidate = [[pkgFile stringByDeletingPathExtension] stringByAppendingString:@"-rootless.deb"];
+            NSString *rootlessFull = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:rootlessCandidate];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:rootlessFull]) {
+                pkgFile = rootlessCandidate;
+            }
+        }
+        NSString *path = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:pkgFile];
         NSString *name = packageManagerDict[@"Display Name"];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+            continue;
+        }
         int r = [self installPackage:path];
         if (r != 0) {
             return [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedFinalising userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to install %@: %d\n", name, r]}];
         }
     }
+
+    if ([[DOUIManager sharedInstance] shouldAutoInstallWeLoveJBUtil]) {
+        NSString *utilDebName = isRootless ? @"welovejbutil-rootless.deb" : @"welovejbutil-roothide.deb";
+        NSString *utilPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:utilDebName];
+        if ([[NSFileManager defaultManager] fileExistsAtPath:utilPath]) {
+            [[DOUIManager sharedInstance] sendLog:@"Installing WeLoveJBUtil" debug:NO];
+            int r = [self installPackage:utilPath];
+            if (r != 0) {
+                [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"Warning: WeLoveJBUtil install returned %d", r] debug:NO];
+            }
+        }
+    }
+    return nil;
+}
+
+- (BOOL)shouldInstallPackageRootless:(NSString *)identifier
+{
+    NSString *bundledVersion = gBundledPackagesRootless[identifier];
+    if (!bundledVersion) return NO;
+
+    NSString *installedVersion = [self installedVersionForPackageWithIdentifier:identifier];
+    if (!installedVersion) return YES;
+
+    return [installedVersion numericalVersionRepresentation] < [bundledVersion numericalVersionRepresentation];
+}
+
+- (NSError *)finalizeBootstrapRootless
+{
+    if ([[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/prep_bootstrap.sh")]) {
+        [[DOUIManager sharedInstance] sendLog:@"Finalizing Rootless Bootstrap" debug:NO];
+        int r = exec_cmd_trusted(JBROOT_PATH("/bin/sh"), JBROOT_PATH("/prep_bootstrap.sh"), NULL);
+        if (r != 0) {
+            return [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedFinalising userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"prep_bootstrap.sh returned %d\n", r]}];
+        }
+
+        NSError *error = [self installPackageManagers];
+        if (error) return error;
+
+        [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/xyz.willy.Zebra" error:nil];
+        [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/org.coolstar.SileoStore" error:nil];
+        [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/com.welovejb.util" error:nil];
+    }
+
+    BOOL shouldInstallLibroot = [self shouldInstallPackageRootless:@"libroot-dopamine"];
+    BOOL shouldInstallLibkrw = [self shouldInstallPackageRootless:@"libkrw0-dopamine"];
+    BOOL shouldInstallBasebinLink = [self shouldInstallPackageRootless:@"dopamine-basebin-link"];
+    BOOL shouldInstallLaunchctl = NO;
+    if (__builtin_available(iOS 19.0, *)) {
+        shouldInstallLaunchctl = [self shouldInstallPackageRootless:@"launchctl"];
+    }
+
+    if (shouldInstallLibroot || shouldInstallLibkrw || shouldInstallBasebinLink || shouldInstallLaunchctl) {
+        [[DOUIManager sharedInstance] sendLog:@"Updating Bundled Packages (Rootless)" debug:NO];
+
+        if (shouldInstallLaunchctl) {
+            NSString *launchctlPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"launchctl_1_1.2.0_iphoneos-arm64.deb"];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:launchctlPath]) {
+                int r = [self installPackage:launchctlPath];
+                if (r != 0) return [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedFinalising userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to install launchctl: %d\n", r]}];
+            }
+        }
+
+        if (shouldInstallLibroot) {
+            NSString *librootPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"libroot-rootless.deb"];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:librootPath]) {
+                int r = [self installPackage:librootPath];
+                if (r != 0) return [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedFinalising userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to install libroot: %d\n", r]}];
+            }
+        }
+
+        if (shouldInstallLibkrw) {
+            NSString *libkrwPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"libkrw-dopamine-rootless.deb"];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:libkrwPath]) {
+                int r = [self installPackage:libkrwPath];
+                if (r != 0) return [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedFinalising userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to install the libkrw plugin: %d\n", r]}];
+            }
+        }
+
+        if (shouldInstallBasebinLink) {
+            if ([self fileOrSymlinkExistsAtPath:JBROOT_PATH(@"/usr/bin/opainject")]) {
+                [[NSFileManager defaultManager] removeItemAtPath:JBROOT_PATH(@"/usr/bin/opainject") error:nil];
+            }
+            if ([self fileOrSymlinkExistsAtPath:JBROOT_PATH(@"/usr/bin/jbctl")]) {
+                [[NSFileManager defaultManager] removeItemAtPath:JBROOT_PATH(@"/usr/bin/jbctl") error:nil];
+            }
+            if ([self fileOrSymlinkExistsAtPath:JBROOT_PATH(@"/usr/lib/libjailbreak.dylib")]) {
+                [[NSFileManager defaultManager] removeItemAtPath:JBROOT_PATH(@"/usr/lib/libjailbreak.dylib") error:nil];
+            }
+            if ([self fileOrSymlinkExistsAtPath:JBROOT_PATH(@"/usr/bin/libjailbreak.dylib")]) {
+                [[NSFileManager defaultManager] removeItemAtPath:JBROOT_PATH(@"/usr/bin/libjailbreak.dylib") error:nil];
+            }
+            NSString *basebinLinkPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"basebin-link-rootless.deb"];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:basebinLinkPath]) {
+                int r = [self installPackage:basebinLinkPath];
+                if (r != 0) return [NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedFinalising userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to install basebin link: %d\n", r]}];
+            }
+        }
+    }
+
+    [[DOThemeManager sharedInstance] syncThemeToSharedStorage];
     return nil;
 }
 
@@ -1189,7 +1210,7 @@ int getCFMajorVersion(void)
         
         if([fm fileExistsAtPath:[jbroot_path stringByAppendingPathComponent:@"/.bootstrapped"]]
            || [fm fileExistsAtPath:[jbroot_path stringByAppendingPathComponent:@"/.thebootstrapped"]]) {
-            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : @"\n\n\n\nYour device has been bootstrapped through the roothide Bootstrap app, please uninject for all apps in the AppList of Bootstrap and unisntall it in the Settings of Bootstrap before jailbreaking with Dopamine.\n\n\n"}]);
+            completion([NSError errorWithDomain:bootstrapErrorDomain code:BootstrapErrorCodeFailedExtracting userInfo:@{NSLocalizedDescriptionKey : @"\n\n\n\nYour device has been bootstrapped through the roothide Bootstrap app, please uninject for all apps in the AppList of Bootstrap and uninstall it in the Settings of Bootstrap before jailbreaking with WeLoveJB.\n\n\n"}]);
             return -1;
         }
 
@@ -1410,6 +1431,7 @@ int getCFMajorVersion(void)
         [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/xyz.willy.Zebra" error:nil];
         [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/com.roothide.manager" error:nil];
         [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/org.coolstar.SileoStore" error:nil];
+        [NSFileManager.defaultManager removeItemAtPath:@"/var/mobile/Library/SplashBoard/Snapshots/com.welovejb.util" error:nil];
     }
     else
     {
@@ -1502,37 +1524,62 @@ int getCFMajorVersion(void)
         [[NSFileManager defaultManager] removeItemAtPath:jbrootPrefix(@"/.installed_palera1n") error:nil];
     }
 
+    [[DOThemeManager sharedInstance] syncThemeToSharedStorage];
+
     return nil;
 }
 
 - (NSError *)deleteBootstrap
 {
-    //jbrootPrefix() and jbrand_current() unavailable now
-    
-    NSError* error=nil;
-    NSFileManager* fm = NSFileManager.defaultManager;
-    
-    NSString* dirpath = @"/var/containers/Bundle/Application/";
-    for(NSString* item in [fm directoryContentsAtPath:dirpath])
-    {
-        if(is_jbroot_name(item.UTF8String)) {
+    NSError *error = nil;
+    NSFileManager *fm = NSFileManager.defaultManager;
+
+    // 1. Clean RootHide jbroot directories
+    NSString *dirpath = @"/var/containers/Bundle/Application/";
+    for (NSString *item in [fm contentsOfDirectoryAtPath:dirpath error:nil]) {
+        if (is_jbroot_name(item.UTF8String)) {
             STRAPLOG("remove %@ @ %@", item, dirpath);
-            if(![fm removeItemAtPath:[dirpath stringByAppendingPathComponent:item] error:&error])
-                return error;
+            NSError *rmErr = nil;
+            if (![fm removeItemAtPath:[dirpath stringByAppendingPathComponent:item] error:&rmErr] && !error) {
+                error = rmErr;
+            }
         }
     }
-    
+
     dirpath = @"/var/mobile/Containers/Shared/AppGroup/";
-    for(NSString* item in [fm directoryContentsAtPath:dirpath])
-    {
-        if(is_jbroot_name(item.UTF8String)) {
+    for (NSString *item in [fm contentsOfDirectoryAtPath:dirpath error:nil]) {
+        if (is_jbroot_name(item.UTF8String)) {
             STRAPLOG("remove %@ @ %@", item, dirpath);
-            if(![fm removeItemAtPath:[dirpath stringByAppendingPathComponent:item] error:&error])
-                return error;
+            NSError *rmErr = nil;
+            if (![fm removeItemAtPath:[dirpath stringByAppendingPathComponent:item] error:&rmErr] && !error) {
+                error = rmErr;
+            }
         }
     }
-    
-    return nil;
+
+    // 2. Clean Rootless dopamine-* / legacy jb-* directories and /var/jb symlink
+    [self ensurePrivatePrebootIsWritable];
+    NSString *activePrebootPath = [[DOEnvironmentManager sharedManager] activePrebootPath];
+    for (NSString *subItem in [fm contentsOfDirectoryAtPath:activePrebootPath error:nil]) {
+        NSString *fullPath = [activePrebootPath stringByAppendingPathComponent:subItem];
+        if (subItem.length == 15 && [subItem hasPrefix:@"dopamine-"]) {
+            STRAPLOG("remove rootless %@ @ %@", subItem, activePrebootPath);
+            NSError *rmErr = nil;
+            if (![fm removeItemAtPath:fullPath error:&rmErr] && !error) {
+                error = rmErr;
+            }
+        } else if (subItem.length == 9 && [subItem hasPrefix:@"jb-"]) {
+            if ([fm fileExistsAtPath:[fullPath stringByAppendingPathComponent:@"procursus/.installed_dopamine"]]) {
+                STRAPLOG("remove legacy rootless %@ @ %@", subItem, activePrebootPath);
+                [fm removeItemAtPath:fullPath error:nil];
+            }
+        }
+    }
+    if ([self fileOrSymlinkExistsAtPath:@"/var/jb"]) {
+        [fm removeItemAtPath:@"/var/jb" error:nil];
+    }
+
+    return error;
 }
 
 - (BOOL)shouldInstallPackage:(NSString *)identifier
@@ -1549,25 +1596,4 @@ int getCFMajorVersion(void)
 @end
 
 /////////////////////////////////////////////////////////////////
-
-@implementation DOEnvironmentManager(roothide)
-- (void)locateJailbreakRoot
-{
-    if(gSystemInfo.jailbreakInfo.rootPath) {
-        free(gSystemInfo.jailbreakInfo.rootPath);
-        gSystemInfo.jailbreakInfo.rootPath = NULL;
-    }
-    
-    NSString* jbroot_path = find_jbroot(1);
-    if(jbroot_path) {
-        gSystemInfo.jailbreakInfo.rootPath = strdup(jbroot_path.fileSystemRepresentation);
-        gSystemInfo.jailbreakInfo.jbrand = jbrand_current();
-    }
-}
-- (NSError *)ensureJailbreakRootExists
-{
-    return nil;
-}
-@end
-
 /************************************** roothide specific *******************************************/

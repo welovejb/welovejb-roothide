@@ -76,20 +76,18 @@
 
     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
     BOOL animated = [DODesignSystem isAnimationsEnabled] && ![DODesignSystem isReduceMotionEnabled];
-    BOOL removeJailbreak = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
 
     [self setupLog];
-    [self setupPackageManagerPicker];
-    
+
     [NSLayoutConstraint deactivateConstraints:constraints];
 
-    // Anchor the expanded view to the existing header instead of guessing
+    // Anchor the expanded view to the existing header/log panel instead of guessing
     // the position from the window height. This works on home-button phones,
     // notched phones and iPad.
     NSLayoutConstraint *topConstraint;
     UIView *referenceView = self.expandedTopReferenceView;
     if (referenceView && referenceView.window == window) {
-        topConstraint = [self.topAnchor constraintEqualToAnchor:referenceView.bottomAnchor constant:34.0];
+        topConstraint = [self.topAnchor constraintEqualToAnchor:referenceView.bottomAnchor constant:16.0];
     } else {
         topConstraint = [self.topAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.topAnchor constant:120.0];
     }
@@ -116,15 +114,9 @@
         [self setupTitle];
     });
 
-    if (removeJailbreak) {
-        // Direct removal does not need package manager selection; unlock now.
-        [self unlockMutex];
-    }
-    else if ([[DOUIManager sharedInstance] enabledPackageManagerKeys].count > 0)
-    {
-        //we can start, unlock the mutex
-        [self unlockMutex];
-    }
+    // Mode selection (RootHide vs Rootless) already occurred before expandButton:;
+    // package manager preferences are configured in Settings (with WeLoveJBUtil ON by default).
+    [self unlockMutex];
 
 }
 

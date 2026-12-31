@@ -21,6 +21,8 @@
 	<dict>
 		<key>key</key>
 		<string>christmas</string>
+		<key>icon</key>
+		<string>AppIcon_Christmas</string>
 		<key>name</key>
 		<string>Christmas (Winter Blue)</string>
 		<key>image</key>
@@ -37,6 +39,8 @@
 	<dict>
 		<key>key</key>
 		<string>tet</string>
+		<key>icon</key>
+		<string>AppIcon_Tet</string>
 		<key>name</key>
 		<string>Vietnamese Tết (Red &amp; Gold)</string>
 		<key>image</key>

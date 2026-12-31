@@ -9,6 +9,7 @@
 #include <sys/sysctl.h>
 
 struct system_info gSystemInfo = { 0 };
+bool gWeLoveJBRootlessMode = false;
 
 void jbinfo_initialize_dynamic_offsets(xpc_object_t xoffsetDict)
 {

@@ -28,10 +28,12 @@ typedef NS_ENUM(NSInteger, BootstrapErrorCode) {
 }
 
 - (void)prepareBootstrapWithCompletion:(void (^)(NSError *))completion;
+- (void)prepareBootstrapRootlessWithCompletion:(void (^)(NSError *))completion;
 - (NSError *)updateVarJbSymlink;
 - (NSError *)ensurePrivatePrebootIsWritable;
 - (NSError *)installPackageManagers;
 - (NSError *)finalizeBootstrap;
+- (NSError *)finalizeBootstrapRootless;
 - (NSError *)deleteBootstrap;
 
 @end

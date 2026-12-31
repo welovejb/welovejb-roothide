@@ -28,6 +28,22 @@ build/Build/Products/Debug-iphoneos/Dopamine.app: FORCE
 endif
 	touch build/Build/Products/Debug-iphoneos/Dopamine.app/Dopamine.roothide
 	cp -a Dopamine/Resources/*.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
+	cp -a ../Packages/welovejbutil/welovejbutil-roothide.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
+	cp -a ../Packages/welovejbutil/welovejbutil-rootless.deb build/Build/Products/Debug-iphoneos/Dopamine.app/
+	cp -a ../Rootless/BaseBin/basebin.tar build/Build/Products/Debug-iphoneos/Dopamine.app/basebin-rootless.tar
+	cp -a ../Rootless/BaseBin/basebin.tc build/Build/Products/Debug-iphoneos/Dopamine.app/basebin-rootless.tc
+	cp -a ../Rootless/Resources/sileo.deb build/Build/Products/Debug-iphoneos/Dopamine.app/sileo-rootless.deb
+	cp -a ../Rootless/Resources/zebra.deb build/Build/Products/Debug-iphoneos/Dopamine.app/zebra-rootless.deb
+	cp -a ../Rootless/Packages/libkrw-provider/libkrw-dopamine.deb build/Build/Products/Debug-iphoneos/Dopamine.app/libkrw-dopamine-rootless.deb
+	cp -a ../Rootless/Packages/libroot/libroot.deb build/Build/Products/Debug-iphoneos/Dopamine.app/libroot-rootless.deb
+	cp -a ../Rootless/Packages/basebin-link/basebin-link.deb build/Build/Products/Debug-iphoneos/Dopamine.app/basebin-link-rootless.deb
+	@for ver in 1800 1900; do \
+		if [ -f "../Rootless/Resources/bootstrap_$${ver}.tar.zst" ]; then \
+			cp -a "../Rootless/Resources/bootstrap_$${ver}.tar.zst" "build/Build/Products/Debug-iphoneos/Dopamine.app/bootstrap_rootless_$${ver}.tar.zst"; \
+		else \
+			echo "WARNING: missing Rootless/Resources/bootstrap_$${ver}.tar.zst (run Rootless/Resources/download_bootstraps.sh)"; \
+		fi; \
+	done
 	cp ../BaseBin/.build/libroothider.dylib build/Build/Products/Debug-iphoneos/Dopamine.app/
 	plutil -replace CFBundleIdentifier -string "com.opa334.Dopamine-roothide" build/Build/Products/Debug-iphoneos/Dopamine.app/Info.plist
 	plutil -replace CFBundleShortVersionString -string "$(APP_VERSION)" build/Build/Products/Debug-iphoneos/Dopamine.app/Info.plist

@@ -69,7 +69,7 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
 - (NSError *)gatherSystemInformation
 {
     NSString *kernelPath = [[DOEnvironmentManager sharedManager] accessibleKernelPath];
-    if (!kernelPath) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedToFindKernel userInfo:@{NSLocalizedDescriptionKey:@"Failed to find kernelcache. Ensure your device is properly connected to the internet. If it still does not work, try installing Dopamine via TrollStore instead."}];
+    if (!kernelPath) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedToFindKernel userInfo:@{NSLocalizedDescriptionKey:@"Failed to find kernelcache. Ensure your device is properly connected to the internet. If it still does not work, try installing WeLoveJB via TrollStore instead."}];
     NSLog(@"Kernel at %@", kernelPath);
 
     NSString *sptmPath = [[DOEnvironmentManager sharedManager] accessibleSPTMPath];
@@ -116,7 +116,8 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
             sets[idx++] = "perfkrw";
         }
 
-        _systemInfoXdict = roothide_xpf_construct_offset_dictionary_wrapper((const char **)sets);
+        BOOL isRootless = ([DOEnvironmentManager sharedManager].selectedJailbreakMode == DOJailbreakModeRootless);
+        _systemInfoXdict = isRootless ? xpf_construct_offset_dictionary((const char **)sets) : roothide_xpf_construct_offset_dictionary_wrapper((const char **)sets);
         if (_systemInfoXdict) {
             xpc_dictionary_set_uint64(_systemInfoXdict, "kernelConstant.staticBase", gXPF.kernelBase);
             if (gXPF.sptm) {
@@ -314,13 +315,13 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
     csops(getpid(), CS_OPS_STATUS, &csflags, sizeof(csflags));
     if (!(csflags & CS_PLATFORM_BINARY)) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedPlatformize userInfo:@{NSLocalizedDescriptionKey:@"Failed to get CS_PLATFORM_BINARY"}];
     
-/**************************** roothide specific ********************/
-    proc_csflags_set(proc, CS_INSTALLER);
+    if ([DOEnvironmentManager sharedManager].selectedJailbreakMode != DOJailbreakModeRootless) {
+        proc_csflags_set(proc, CS_INSTALLER);
 
-    if(otherJailbreakActived(true)) {
-        return [NSError errorWithDomain:@"RootHide" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Your device currently has another jailbreak activated, please reboot device."}];
+        if (otherJailbreakActived(true)) {
+            return [NSError errorWithDomain:@"RootHide" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Your device currently has another jailbreak activated, please reboot device."}];
+        }
     }
-/***********************************************************************/
     
     return nil;
 }
@@ -350,22 +351,19 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
     return nil;
 }
 
-/*
 - (NSError *)loadBasebinTrustcache
 {
-    trustcache_file_v1 *basebinTcFile = NULL;
-    if (trustcache_file_build_from_path(JBROOT_PATH("/basebin/basebin.tc"), &basebinTcFile) == 0) {
-        int r = trustcache_file_upload_with_uuid(basebinTcFile, BASEBIN_TRUSTCACHE_UUID);
-        free(basebinTcFile);
-        if (r != 0) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload BaseBin trustcache: %d", r]}];
-        return nil;
+    if ([DOEnvironmentManager sharedManager].selectedJailbreakMode == DOJailbreakModeRootless) {
+        trustcache_file_v1 *basebinTcFile = NULL;
+        if (trustcache_file_build_from_path(JBROOT_PATH("/basebin/basebin.tc"), &basebinTcFile) == 0) {
+            int r = trustcache_file_upload_with_uuid(basebinTcFile, BASEBIN_TRUSTCACHE_UUID);
+            free(basebinTcFile);
+            if (r != 0) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload BaseBin trustcache: %d", r]}];
+            return nil;
+        }
+        return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : @"Failed to load BaseBin trustcache"}];
     }
-    return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : @"Failed to load BaseBin trustcache"}];
-}
-*/
-/************************ roothide specific ******************/
-- (NSError *)loadBasebinTrustcache
-{
+
     int ret = randomizeAndLoadBasebinTrustcache(JBROOT_PATH("/basebin/"));
     if (ret != 0) {
         return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache 
@@ -373,7 +371,6 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
     }
     return nil;
 }
-/************************ roothide specific ******************/
 
 
 struct boomerang_info {
@@ -442,7 +439,6 @@ void *boomerang_server(struct boomerang_info *info)
     return nil;
 }
 
-/*
 - (NSError *)applyProtection
 {
     int r = [[DOEnvironmentManager sharedManager] setPrivatePrebootProtected:YES];
@@ -462,15 +458,15 @@ void *boomerang_server(struct boomerang_info *info)
     cdhash_t *cdhashes = NULL;
     uint32_t cdhashesCount = 0;
     file_collect_untrusted_cdhashes_by_path(JBROOT_PATH("/basebin/.fakelib/dyld"), &cdhashes, &cdhashesCount);
-    if (cdhashesCount != 1) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Got unexpected number of cdhashes for dyld???: %d", cdhashesCount]}];
+    if (cdhashesCount != 1) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Got unexpected number of cdhashes for dyld: %d", cdhashesCount]}];
     
     trustcache_file_v1 *dyldTCFile = NULL;
     r = trustcache_file_build_from_cdhashes(cdhashes, cdhashesCount, &dyldTCFile);
     free(cdhashes);
     if (r == 0) {
-        int r = trustcache_file_upload_with_uuid(dyldTCFile, DYLD_TRUSTCACHE_UUID);
-        if (r != 0) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload dyld trustcache: %d", r]}];
+        int uploadR = trustcache_file_upload_with_uuid(dyldTCFile, DYLD_TRUSTCACHE_UUID);
         free(dyldTCFile);
+        if (uploadR != 0) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload dyld trustcache: %d", uploadR]}];
     }
     else {
         return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : @"Failed to build dyld trustcache"}];
@@ -481,11 +477,9 @@ void *boomerang_server(struct boomerang_info *info)
         return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Mounting fakelib failed with error: %d", r]}];
     }
     
-    // Now that fakelib is up, we want to make systemhook inject into any binary we spawn
     setenv("DYLD_INSERT_LIBRARIES", "/usr/lib/systemhook.dylib", 1);
     return nil;
 }
-*/
 
 - (NSError *)ensureNoDuplicateApps
 {
@@ -596,25 +590,31 @@ void *boomerang_server(struct boomerang_info *info)
 
 - (void)runWithError:(NSError **)errOut didRemoveJailbreak:(BOOL*)didRemove showLogs:(BOOL *)showLogs
 {
+    if ([[DOEnvironmentManager sharedManager] isAboveMaxSupportedIOSVersion]) {
+        *errOut = [NSError errorWithDomain:JBErrorDomain code:-100 userInfo:@{NSLocalizedDescriptionKey: DOUnsupportedIOSAboveMaxMessage}];
+        if (showLogs) *showLogs = NO;
+        return;
+    }
 
-/****************** roothide specific ****************/
+    BOOL isRootless = ([DOEnvironmentManager sharedManager].selectedJailbreakMode == DOJailbreakModeRootless);
+    gWeLoveJBRootlessMode = isRootless;
+
     dispatch_async(dispatch_get_main_queue(), ^{
         [[UIApplication sharedApplication] setIdleTimerDisabled:YES]; //doesn't work with low power mode
     });
-	
-    exec_set_patch(false);
-/****************** roothide specific ****************/
 
+    exec_set_patch(false);
 
     BOOL removeJailbreakEnabled = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"removeJailbreakEnabled" fallback:NO];
     BOOL tweaksEnabled = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"tweakInjectionEnabled" fallback:YES];
     BOOL idownloadEnabled = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"idownloadEnabled" fallback:NO];
     BOOL appJITEnabled = [[DOPreferenceManager sharedManager] boolPreferenceValueForKey:@"appJITEnabled" fallback:YES];
     NSNumber *jetsamMultiplierOption = [[DOPreferenceManager sharedManager] preferenceValueForKey:@"jetsamMultiplier"];
-    
+
     struct utsname systemInfo;
     uname(&systemInfo);
-    NSString *startLog = [NSString stringWithFormat:@"Starting Jailbreak (Model: %s, %@, Configuration: {removeJailbreak=%d, tweakInjection=%d, idownload=%d, appJIT=%d})", systemInfo.machine, NSProcessInfo.processInfo.operatingSystemVersionString, removeJailbreakEnabled, tweaksEnabled, idownloadEnabled, appJITEnabled];
+    NSString *modeLabel = isRootless ? @"Rootless" : @"RootHide";
+    NSString *startLog = [NSString stringWithFormat:@"Starting WeLoveJB (%@) (Model: %s, %@, Configuration: {removeJailbreak=%d, tweakInjection=%d, idownload=%d, appJIT=%d})", modeLabel, systemInfo.machine, NSProcessInfo.processInfo.operatingSystemVersionString, removeJailbreakEnabled, tweaksEnabled, idownloadEnabled, appJITEnabled];
     [[DOUIManager sharedInstance] sendLog:startLog debug:YES];
     
     *errOut = [self gatherSystemInformation];
@@ -686,9 +686,9 @@ void *boomerang_server(struct boomerang_info *info)
         printf("Creating safe mode marker file since tweaks were disabled in settings\n");
         [[NSData data] writeToFile:JBROOT_PATH(@"/basebin/.safe_mode") atomically:YES];
     }
-/*************************** roothide specific *******************/
-    setBasebinDependency(tweaksEnabled);
-/*************************** roothide specific *******************/
+    if (!isRootless) {
+        setBasebinDependency(tweaksEnabled);
+    }
     
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Loading BaseBin TrustCache") debug:NO];
     *errOut = [self loadBasebinTrustcache];
@@ -714,74 +714,64 @@ void *boomerang_server(struct boomerang_info *info)
     // After the launchd hook is initialized, we need to make the app believe the device is jailbroken
     [[DOEnvironmentManager sharedManager] setJailbroken:YES withVersion:[NSString stringWithContentsOfFile:JBROOT_PATH(@"/basebin/.version") encoding:NSUTF8StringEncoding error:nil]];
     
-/*
-    // Now that we can, protect important system files by bind mounting on top of them
-    // This will be always be done during the userspace reboot
-    // We also do it now though in case there is a failure between the now step and the userspace reboot
-    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Initializing Protection") debug:NO];
-    *errOut = [self applyProtection];
-    if (*errOut) {
-        [self cleanUpPostExploitation];
-        return;
+    if (isRootless) {
+        [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Initializing Protection") debug:NO];
+        *errOut = [self applyProtection];
+        if (*errOut) {
+            [self cleanUpPostExploitation];
+            return;
+        }
+
+        [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Applying Bind Mount") debug:NO];
+        *errOut = [self createFakeLib];
+        if (*errOut) {
+            [self cleanUpPostExploitation];
+            return;
+        }
     }
-    
-    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Applying Bind Mount") debug:NO];
-    *errOut = [self createFakeLib];
-    if (*errOut) {
-        [self cleanUpPostExploitation];
-        return;
+    else {
+        [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Hiding Jailbreak") debug:NO];
+
+        int ret = basebin_generate(false);
+        if (ret != 0) {
+            *errOut = [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Creating fakelib failed with error: %d", ret]}];
+            return;
+        }
+
+        ret = ensure_dyld_trustcache(JBROOT_PATH("/basebin/.fakelib/dyld"));
+        if (ret != 0) {
+            *errOut = [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload dyld trustcache: %d", ret]}];
+            return;
+        }
+
+        exec_set_patch(true);
+        setenv("DYLD_IN_CACHE", "0", 1);
+        setenv("DYLD_SHARED_REGION", "use", 1);
+        setenv("DISABLE_TWEAKS", "1", 1);
+        setenv("DYLD_INSERT_LIBRARIES", JBROOT_PATH("/basebin/systemhook.dylib"), 1);
     }
-*/
 
-/*************************** roothide specific *******************/
-[[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Hiding Jailbreak") debug:NO];
-
-int ret = basebin_generate(false);
-if (ret != 0) {
-    *errOut = [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Creating fakelib failed with error: %d", ret]}];
-    return;
-}
-
-ret = ensure_dyld_trustcache(JBROOT_PATH("/basebin/.fakelib/dyld"));
-if (ret != 0) {
-    *errOut = [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedInitFakeLib userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload dyld trustcache: %d", ret]}];
-    return;
-}
-
-exec_set_patch(true); /* launchdhook injected and dyld patched, 
-now we can enable dyld patching for new process */
-
-// don't use dyld-in-cache due to dyldhooks
-setenv("DYLD_IN_CACHE", "0", 1);
-setenv("DYLD_SHARED_REGION", "use", 1); //ios18.4+
-// don't load tweak during jailbreaking
-setenv("DISABLE_TWEAKS", "1", 1);
-// using the stock path during jailbreaking
-setenv("DYLD_INSERT_LIBRARIES", JBROOT_PATH("/basebin/systemhook.dylib"), 1);
-
-/******************************** roothide specific *************************/
-
-    
     // Unsandbox iconservicesagent so that app icons can work
     exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "iconservicesagent", NULL);
     
     *errOut = [self finalizeBootstrapIfNeeded];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Partial_Bootstrap_Recovery_Notice") debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
     
     [[DOEnvironmentManager sharedManager] setIDownloadEnabled:idownloadEnabled needsUnsandbox:NO];
-    
-/*
-    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Checking For Duplicate Apps") debug:NO];
-    *errOut = [self ensureNoDuplicateApps];
-    if (*errOut) {
-        [self cleanUpPostExploitation];
-        *showLogs = NO;
-        return;
+
+    if (isRootless) {
+        [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Checking For Duplicate Apps") debug:NO];
+        *errOut = [self ensureNoDuplicateApps];
+        if (*errOut) {
+            [self cleanUpPostExploitation];
+            if (showLogs) *showLogs = NO;
+            return;
+        }
     }
-*/
 
     *errOut = [self cleanUpPostExploitation];
 

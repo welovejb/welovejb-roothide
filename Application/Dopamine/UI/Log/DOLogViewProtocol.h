@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @optional
 - (void)updateLog:(NSString *)log;
+- (BOOL)acceptsDebugLogs;
 
 @end
 

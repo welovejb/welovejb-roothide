@@ -10,6 +10,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, DOJailbreakMode) {
+    DOJailbreakModeRootHide = 0,
+    DOJailbreakModeRootless = 1,
+};
+
+extern NSString * const DOUnsupportedIOSAboveMaxMessage;
+
 @interface DOEnvironmentManager : NSObject
 {
     DOBootstrapper *_bootstrapper;
@@ -17,6 +24,10 @@ NS_ASSUME_NONNULL_BEGIN
     NSString *_jailbrokenVersion;
     BOOL _bootstrapNeedsMigration;
 }
+
+// Transient mode selected for the current Jailbreak tap. NEVER persisted to disk.
+@property (nonatomic, assign) DOJailbreakMode selectedJailbreakMode;
+@property (nonatomic, assign) DOJailbreakMode activeJailbreakMode;
 
 + (instancetype)sharedManager;
 
@@ -34,6 +45,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString *)jailbrokenVersion;
 - (NSString *)jailbrokenVersionRootHide;
 - (NSString *)systemVersion;
+- (BOOL)isAboveMaxSupportedIOSVersion;
+- (NSString *)activeJailbreakModeDisplayName;
 
 - (BOOL)isSupported;
 - (BOOL)isArm64e;
@@ -65,10 +78,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)isIDownloadEnabled;
 - (void)setIDownloadEnabled:(BOOL)enabled needsUnsandbox:(BOOL)needsUnsandbox;
 - (void)setIDownloadLoaded:(BOOL)loaded needsUnsandbox:(BOOL)needsUnsandbox;
-/*
 - (BOOL)isFakelibMounted;
 - (int)setFakelibMounted:(BOOL)mounted;
 - (int)setPrivatePrebootProtected:(BOOL)protected;
+/*
 - (BOOL)isJailbreakHidden;
 - (void)setJailbreakHidden:(BOOL)hidden;
 */

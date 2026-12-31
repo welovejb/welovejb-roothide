@@ -67,6 +67,10 @@ jobs:
           checkout_dep https://github.com/opa334/opainject.git 0068566501f3ddd04830f1ef0f1b74a8d1512281 BaseBin/opainject
           checkout_dep https://github.com/opa334/litehook.git 4f062946a964575694878130acecb7c990baba38 BaseBin/_external/modules/litehook
 
+          if [ ! -f "Rootless/Resources/bootstrap_1800.tar.zst" ] || [ ! -f "Rootless/Resources/bootstrap_1900.tar.zst" ]; then
+            (cd Rootless/Resources && bash download_bootstraps.sh)
+          fi
+
       - name: Install build tools
         run: |
           set -euo pipefail

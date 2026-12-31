@@ -10,6 +10,7 @@
 
 @interface DOLiquidGlassView ()
 
+@property (nonatomic, strong) UIView *metalGlassView;
 @property (nonatomic, strong) UIVisualEffectView *blurView;
 @property (nonatomic, strong) UIView *tintView;
 @property (nonatomic, strong) UIView *glowView;
@@ -53,11 +54,44 @@
     self.isAccessibilityElement = NO;
     self.accessibilityElementsHidden = YES;
 
+    [self setupMetalGlassView];
     [self setupBlurEffect];
     [self setupTintView];
     [self setupGlowView];
     [self setupReflection];
     [self updateThemeAppearance];
+}
+
+- (void)setupMetalGlassView {
+    if (_style == DOLiquidGlassStyleBackground || _metalGlassView) {
+        return;
+    }
+    Class metalClass = NSClassFromString(@"DOLiquidGlassMetalView");
+    if (!metalClass) {
+        return;
+    }
+    SEL supportedSel = @selector(isSupported);
+    if ([metalClass respondsToSelector:supportedSel]) {
+        BOOL (*isSupportedFunc)(id, SEL) = (BOOL (*)(id, SEL))[metalClass methodForSelector:supportedSel];
+        if (!isSupportedFunc(metalClass, supportedSel)) {
+            return;
+        }
+    }
+    UIView *view = [[metalClass alloc] initWithFrame:self.bounds];
+    if (!view) {
+        return;
+    }
+    SEL activeSel = @selector(isActive);
+    if ([view respondsToSelector:activeSel]) {
+        BOOL (*isActiveFunc)(id, SEL) = (BOOL (*)(id, SEL))[view methodForSelector:activeSel];
+        if (!isActiveFunc(view, activeSel)) {
+            return;
+        }
+    }
+    view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    view.userInteractionEnabled = NO;
+    _metalGlassView = view;
+    [self insertSubview:_metalGlassView atIndex:0];
 }
 
 - (void)setupBlurEffect {
@@ -131,7 +165,26 @@
 
     [self setupBlurEffect];
 
-    _tintView.hidden = (_style == DOLiquidGlassStyleBackground);
+    BOOL usingMetalGlass = NO;
+    if (_style != DOLiquidGlassStyleBackground) {
+        if (!_metalGlassView) {
+            [self setupMetalGlassView];
+        }
+        if (_metalGlassView) {
+            usingMetalGlass = YES;
+            _metalGlassView.hidden = NO;
+            SEL configSel = @selector(configureWithCornerRadius:tintColor:refractionEnabled:);
+            if ([_metalGlassView respondsToSelector:configSel]) {
+                UIColor *tint = [DODesignSystem glassTintColorForThemeKey:themeKey];
+                void (*configFunc)(id, SEL, CGFloat, UIColor *, BOOL) = (void (*)(id, SEL, CGFloat, UIColor *, BOOL))[_metalGlassView methodForSelector:configSel];
+                configFunc(_metalGlassView, configSel, radius, tint, _refractionEnabled);
+            }
+        }
+    } else if (_metalGlassView) {
+        _metalGlassView.hidden = YES;
+    }
+
+    _tintView.hidden = (_style == DOLiquidGlassStyleBackground || usingMetalGlass);
     _tintView.backgroundColor = [DODesignSystem glassTintColorForThemeKey:themeKey];
     _tintView.layer.cornerRadius = radius;
     _tintView.layer.cornerCurve = kCACornerCurveContinuous;
@@ -143,11 +196,14 @@
     _glowView.layer.borderWidth = (_style == DOLiquidGlassStyleBackground) ? 0.0 : 1.0;
     _glowView.layer.borderColor = [DODesignSystem glassGlowColorForThemeKey:themeKey].CGColor;
 
+    // When LiquidGlassKit's Metal shader is active, let the shader render the refracted backdrop directly.
+    _blurView.hidden = usingMetalGlass;
+    _blurView.alpha = (_style == DOLiquidGlassStyleBackground) ? 0.62 : 0.72;
     _blurView.layer.cornerRadius = radius;
     _blurView.layer.cornerCurve = kCACornerCurveContinuous;
     _blurView.layer.masksToBounds = YES;
 
-    BOOL showReflection = (_refractionEnabled && _style != DOLiquidGlassStyleBackground);
+    BOOL showReflection = (_refractionEnabled && _style != DOLiquidGlassStyleBackground && !usingMetalGlass);
     _reflectionView.hidden = !showReflection;
     _reflectionView.layer.cornerRadius = radius;
     _reflectionView.layer.cornerCurve = kCACornerCurveContinuous;
@@ -155,9 +211,9 @@
     UIColor *reflectionColor = [DODesignSystem accentColorForThemeKey:themeKey];
     _reflectionLayer.locations = @[@0.0, @0.45, @1.0];
     _reflectionLayer.colors = @[
-        (id)[reflectionColor colorWithAlphaComponent:0.24].CGColor,
-        (id)[reflectionColor colorWithAlphaComponent:0.02].CGColor,
-        (id)[reflectionColor colorWithAlphaComponent:0.10].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.18].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.01].CGColor,
+        (id)[reflectionColor colorWithAlphaComponent:0.07].CGColor,
     ];
 
     [self setNeedsLayout];
@@ -224,6 +280,8 @@
 
     CGFloat radius = [self resolvedCornerRadius];
 
+    _metalGlassView.frame = self.bounds;
+    _metalGlassView.layer.cornerRadius = radius;
     _blurView.frame = self.bounds;
     _blurView.layer.cornerRadius = radius;
     _tintView.frame = self.bounds;

@@ -57,6 +57,11 @@
     }];
 }
 
+-(BOOL)acceptsDebugLogs
+{
+    return YES;
+}
+
 -(void)didComplete
 {
 

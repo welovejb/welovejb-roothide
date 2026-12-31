@@ -18,6 +18,7 @@
 #include "kernel.h"
 #include "primitives.h"
 #include "codesign.h"
+#include "info.h"
 
 #include <libroothider/libroothider.h>
 
@@ -115,7 +116,7 @@ if(string_has_prefix(filepath, "/private/preboot/Cryptexes/")) {
 	JBLogDebug("Skipping Cryptexes file: %s", filepath);
 	return;
 }
-if(isRemovableBundlePath(filepath) && !hasTrollstoreLiteMarker(filepath)) {
+if(!gWeLoveJBRootlessMode && isRemovableBundlePath(filepath) && !hasTrollstoreLiteMarker(filepath)) {
 	// ignore adhoc signed apps(removable system apps or other stuffs) which is not installed via tslite
 	JBLogDebug("ignoring addhoc signed app: %s\n", filepath);
 	return;
@@ -132,7 +133,7 @@ if(isRemovableBundlePath(filepath) && !hasTrollstoreLiteMarker(filepath)) {
 
 
 /*************************************** roothide specfic *************************************/
-if(ensure_randomized_cdhash_for_slice(filepath, macho->archDescriptor.offset, cdhash) != 0) {
+if(!gWeLoveJBRootlessMode && ensure_randomized_cdhash_for_slice(filepath, macho->archDescriptor.offset, cdhash) != 0) {
 	JBLogError("Failed to ensure randomized cdhash for %s", filepath);
 	return;
 }

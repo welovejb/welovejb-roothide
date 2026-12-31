@@ -31,6 +31,7 @@
         _preferenceManager = [DOPreferenceManager sharedManager];
         _logRecord = [NSMutableArray new];
         _logLock = [NSLock new];
+        _logViews = [NSHashTable weakObjectsHashTable];
     }
     return self;
 }
@@ -71,7 +72,7 @@
     static dispatch_once_t onceToken;
     static NSArray *releases;
     dispatch_once(&onceToken, ^{
-        NSURL *url = [NSURL URLWithString:@"https://api.github.com/repos/roothide/Dopamine-roothide/releases"];
+        NSURL *url = [NSURL URLWithString:@"https://api.github.com/repos/welovejb/welovejb-roothide/releases"];
         NSData *data = [NSData dataWithContentsOfURL:url];
         if (data) {
             NSError *error;
@@ -209,31 +210,78 @@
     return tweaks == nil ? YES : [tweaks boolValue];
 }
 
+- (BOOL)shouldAutoInstallWeLoveJBUtil
+{
+    return [_preferenceManager boolPreferenceValueForKey:@"autoInstallWeLoveJBUtil" fallback:YES];
+}
+
+- (void)addLogView:(NSObject<DOLogViewProtocol> *)logView
+{
+    if (!logView) return;
+    [_logLock lock];
+    [_logViews addObject:logView];
+    [_logLock unlock];
+}
+
+- (void)removeLogView:(NSObject<DOLogViewProtocol> *)logView
+{
+    if (!logView) return;
+    [_logLock lock];
+    [_logViews removeObject:logView];
+    [_logLock unlock];
+}
+
+- (NSString *)sanitizeLogMessage:(NSString *)log
+{
+    if (!log) return @"";
+    NSString *marker = @"__WLJB_BUNDLE_ID_GUARD__";
+    NSString *sanitized = [log stringByReplacingOccurrencesOfString:@"com.opa334.Dopamine" withString:marker];
+    sanitized = [sanitized stringByReplacingOccurrencesOfString:@"Dopamine-roothide" withString:@"WeLoveJB-RootHide"];
+    sanitized = [sanitized stringByReplacingOccurrencesOfString:@"Dopamine" withString:@"WeLoveJB"];
+    sanitized = [sanitized stringByReplacingOccurrencesOfString:marker withString:@"com.opa334.Dopamine"];
+    return sanitized;
+}
+
 - (void)sendLog:(NSString*)log debug:(BOOL)debug update:(BOOL)update
 {
-    if (!self.logView || !log)
+    if (!log)
         return;
+
+    NSString *displayLog = [self sanitizeLogMessage:log];
 
     [_logLock lock];
 
-    [self.logRecord addObject:log];
+    [self.logRecord addObject:displayLog];
 
-    BOOL isDebug = self.logView.class == DODebugLogView.class;
-    if (debug && !isDebug) {
-        [_logLock unlock];
-        return;
+    NSMutableArray<NSObject<DOLogViewProtocol> *> *targets = [NSMutableArray new];
+    if (self.logView) {
+        [targets addObject:self.logView];
     }
-        
-    
-    if (update) {
-        if ([self.logView respondsToSelector:@selector(updateLog:)]) {
-            [self.logView updateLog:log];
+    for (NSObject<DOLogViewProtocol> *registered in _logViews.allObjects) {
+        if (registered && ![targets containsObject:registered]) {
+            [targets addObject:registered];
         }
     }
-    else {
-        [self.logView showLog:log];
-    }
+
     [_logLock unlock];
+
+    for (NSObject<DOLogViewProtocol> *target in targets) {
+        BOOL acceptsDebug = (target.class == DODebugLogView.class);
+        if ([target respondsToSelector:@selector(acceptsDebugLogs)]) {
+            acceptsDebug = [target acceptsDebugLogs];
+        }
+        if (debug && !acceptsDebug) {
+            continue;
+        }
+        if (update) {
+            if ([target respondsToSelector:@selector(updateLog:)]) {
+                [target updateLog:displayLog];
+            }
+        }
+        else {
+            [target showLog:displayLog];
+        }
+    }
 }
 
 - (void)sendLog:(NSString*)log debug:(BOOL)debug
@@ -255,10 +303,21 @@
 
 - (void)completeJailbreak
 {
-    if (!self.logView)
-        return;
+    [_logLock lock];
+    NSMutableArray<NSObject<DOLogViewProtocol> *> *targets = [NSMutableArray new];
+    if (self.logView) {
+        [targets addObject:self.logView];
+    }
+    for (NSObject<DOLogViewProtocol> *registered in _logViews.allObjects) {
+        if (registered && ![targets containsObject:registered]) {
+            [targets addObject:registered];
+        }
+    }
+    [_logLock unlock];
 
-    [self.logView didComplete];
+    for (NSObject<DOLogViewProtocol> *target in targets) {
+        [target didComplete];
+    }
 }
 
 - (void)observeFileDescriptor:(int)fd withCallback:(void (^)(char *line))callbackBlock
@@ -302,15 +361,18 @@
 
 - (void)startLogCapture
 {
-    [self observeFileDescriptor:STDOUT_FILENO withCallback:^(char *line) {
-        NSString *str = [NSString stringWithUTF8String:line];
-        [self sendLog:str debug:YES];
-    }];
-    
-    [self observeFileDescriptor:STDERR_FILENO withCallback:^(char *line) {
-        NSString *str = [NSString stringWithUTF8String:line];
-        [self sendLog:str debug:YES];
-    }];
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        [self observeFileDescriptor:STDOUT_FILENO withCallback:^(char *line) {
+            NSString *str = [NSString stringWithUTF8String:line];
+            [self sendLog:str debug:YES];
+        }];
+
+        [self observeFileDescriptor:STDERR_FILENO withCallback:^(char *line) {
+            NSString *str = [NSString stringWithUTF8String:line];
+            [self sendLog:str debug:YES];
+        }];
+    });
 }
 
 - (NSString *)localizedStringForKey:(NSString*)key

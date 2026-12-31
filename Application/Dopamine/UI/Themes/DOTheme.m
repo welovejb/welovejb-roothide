@@ -80,6 +80,9 @@
     }
 
     UIImage *overlayImage = [UIImage imageNamed:@"DopamineLogo"];
+    if (!overlayImage) {
+        overlayImage = [UIImage imageNamed:@"AppIcon"];
+    }
 
     CGSize overlaySize = CGSizeMake(350, 350);
     CGPoint overlayOrigin = CGPointMake((canvasSize.width - overlaySize.width) / 2.0,

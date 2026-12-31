@@ -6,6 +6,7 @@
 //
 
 #import "DOAppDelegate.h"
+#import "DOThemeManager.h"
 
 @interface DOAppDelegate ()
 
@@ -15,7 +16,12 @@
 
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    // Override point for customization after application launch.
+    DOThemeManager *themeManager = [DOThemeManager sharedInstance];
+    DOTheme *activeTheme = [themeManager enabledTheme];
+    [themeManager syncThemeToSharedStorage];
+    if (activeTheme) {
+        [themeManager applyAppIconForTheme:activeTheme completion:nil];
+    }
     return YES;
 }
 
