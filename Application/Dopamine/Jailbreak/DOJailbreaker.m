@@ -38,6 +38,19 @@
 #import <IOSurface/IOSurfaceRef.h>
 int posix_spawnattr_set_registered_ports_np(posix_spawnattr_t * __restrict attr, mach_port_t portarray[], uint32_t count);
 
+// Saved original credential values, restored byte-for-byte in cleanUpPostExploitation.
+// On iOS 17+ credentials are hashed by content (kauth_cred_hash); changing a field in
+// place and not restoring it causes a panic in kauth_cred_retire (smr_shash_remove)
+// when the credential is freed.
+static BOOL gOriginalCredSaved = NO;
+static uint32_t gOriginalCredSvuid = 501;
+static uint32_t gOriginalCredRuid = 501;
+static uint32_t gOriginalCredUid = 501;
+static uint32_t gOriginalCredRgid = 501;
+static uint32_t gOriginalCredSvgid = 501;
+static uint32_t gOriginalCredGroup0 = 501;
+static uint64_t gOriginalCredLabelSlot1 = -1;
+
 #define kCFPreferencesNoContainer CFSTR("kCFPreferencesNoContainer")
 void _CFPreferencesSetValueWithContainer(CFStringRef key, CFPropertyListRef value, CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
 Boolean _CFPreferencesSynchronizeWithContainer(CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
@@ -255,6 +268,17 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
 {
     uint64_t proc = proc_self();
     uint64_t ucred = proc_ucred(proc);
+
+    if (!gOriginalCredSaved) {
+        gOriginalCredSvuid = kread32(ucred + koffsetof(ucred, svuid));
+        gOriginalCredRuid = kread32(ucred + koffsetof(ucred, ruid));
+        gOriginalCredUid = kread32(ucred + koffsetof(ucred, uid));
+        gOriginalCredRgid = kread32(ucred + koffsetof(ucred, rgid));
+        gOriginalCredSvgid = kread32(ucred + koffsetof(ucred, svgid));
+        gOriginalCredGroup0 = kread32(ucred + koffsetof(ucred, groups));
+        gOriginalCredLabelSlot1 = mac_label_get(kread_ptr(ucred + koffsetof(ucred, label)), 1);
+        gOriginalCredSaved = YES;
+    }
     
     // Get uid 0
     kwrite32(proc + koffsetof(proc, svuid), 0);
@@ -574,15 +598,25 @@ void *boomerang_server(struct boomerang_info *info)
         uint64_t proc = proc_self();
         uint64_t ucred = proc_ucred(proc);
 
-        // Get uid 0
-        kwrite32(ucred + koffsetof(ucred, svuid), 501);
-        kwrite32(ucred + koffsetof(ucred, ruid), 501);
-        kwrite32(ucred + koffsetof(ucred, uid), 501);
-        
-        // Get gid 0
-        kwrite32(ucred + koffsetof(ucred, rgid), 501);
-        kwrite32(ucred + koffsetof(ucred, svgid), 501);
-        kwrite32(ucred + koffsetof(ucred, groups), 501);
+        uint32_t svuid = gOriginalCredSaved ? gOriginalCredSvuid : 501;
+        uint32_t ruid = gOriginalCredSaved ? gOriginalCredRuid : 501;
+        uint32_t uid = gOriginalCredSaved ? gOriginalCredUid : 501;
+        uint32_t rgid = gOriginalCredSaved ? gOriginalCredRgid : 501;
+        uint32_t svgid = gOriginalCredSaved ? gOriginalCredSvgid : 501;
+        uint32_t group0 = gOriginalCredSaved ? gOriginalCredGroup0 : 501;
+
+        kwrite32(ucred + koffsetof(ucred, svuid), svuid);
+        kwrite32(ucred + koffsetof(ucred, ruid), ruid);
+        kwrite32(ucred + koffsetof(ucred, uid), uid);
+
+        kwrite32(ucred + koffsetof(ucred, rgid), rgid);
+        kwrite32(ucred + koffsetof(ucred, svgid), svgid);
+        kwrite32(ucred + koffsetof(ucred, groups), group0);
+
+        if (gOriginalCredSaved) {
+            uint64_t label = kread_ptr(ucred + koffsetof(ucred, label));
+            mac_label_set(label, 1, gOriginalCredLabelSlot1);
+        }
     }
 
     return nil;
@@ -652,7 +686,10 @@ void *boomerang_server(struct boomerang_info *info)
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Elevating Privileges") debug:NO];
     *errOut = [self elevatePrivileges];
 
-    if (*errOut) return;
+    if (*errOut) {
+        [self cleanUpPostExploitation];
+        return;
+    }
     *errOut = [self showNonDefaultSystemApps];
     if (*errOut) {
         [self cleanUpPostExploitation];
